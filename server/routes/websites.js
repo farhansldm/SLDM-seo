@@ -6,13 +6,14 @@ import { authenticate } from "../middleware/authenticate.js";
 import { requireAnyPermission } from "../middleware/requirePermission.js";
 import { PrismaUserRepository } from "../repositories/userRepository.js";
 import { PrismaWebsiteRepository } from "../repositories/websiteRepository.js";
+import { sendError } from "../http/errors.js";
 import { WebsiteService } from "../services/websiteService.js";
 
 const websiteSchema = z.object({
   domain: z.string().min(3), status: z.string().default("active"), seoScore: z.coerce.number().int().min(0).max(100).nullable().optional(), cms: z.string().nullable().optional(), businessCategory: z.string().nullable().optional(), targetLocations: z.array(z.string()).default([]), targetSearchEngines: z.array(z.string()).default(["google"]), preferredLocale: z.string().nullable().optional(), primaryCountry: z.string().nullable().optional(), isMock: z.boolean().default(true),
 });
 const competitorSchema = z.object({ domain: z.string().min(3), name: z.string().nullable().optional(), notes: z.string().nullable().optional(), priority: z.string().default("medium"), source: z.string().default("manual") });
-function handleError(res, error){ const statusCode=error.statusCode ?? 500; return res.status(statusCode).json({ error: statusCode===500 ? "Internal server error" : error.message }); }
+function handleError(res, error) { return sendError(res, error); }
 
 export function createWebsiteRouter({ userRepository = new PrismaUserRepository(), websiteRepository = new PrismaWebsiteRepository(), authProvider = new SupabaseAuthProvider(), websiteService } = {}) {
   const router = Router();

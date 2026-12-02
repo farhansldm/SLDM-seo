@@ -9,12 +9,11 @@ import { authenticate } from "../middleware/authenticate.js";
 import { requireAnyPermission } from "../middleware/requirePermission.js";
 import { PrismaAuditRepository } from "../repositories/auditRepository.js";
 import { PrismaUserRepository } from "../repositories/userRepository.js";
+import { sendError } from "../http/errors.js";
 import { TechnicalAuditService } from "../services/technicalAuditService.js";
 
 function handleError(res, error) {
-  const statusCode = error.statusCode ?? 500;
-  const message = statusCode === 500 ? "Internal server error" : error.message;
-  return res.status(statusCode).json({ error: message });
+  return sendError(res, error);
 }
 
 export function createAuditRouter({

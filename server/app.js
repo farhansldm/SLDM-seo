@@ -14,6 +14,7 @@ import { createTaskRouter } from "./routes/tasks.js";
 import { createReportRouter } from "./routes/reports.js";
 import { createAiRouter } from "./routes/ai.js";
 import { env } from "./config/env.js";
+import { attachRequestId, sendError } from "./http/errors.js";
 import { corsOptions, securityHeaders } from "./middleware/security.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -24,6 +25,7 @@ export function createApp(options = {}) {
 
   app.disable("x-powered-by");
   if (env.TRUST_PROXY) app.set("trust proxy", 1);
+  app.use(attachRequestId);
   app.use(securityHeaders);
   app.use(cors(corsOptions()));
   app.use(express.json({ limit: env.JSON_BODY_LIMIT }));
@@ -55,8 +57,7 @@ export function createApp(options = {}) {
 
   app.use((error, _req, res, next) => {
     void next;
-    const statusCode = error.statusCode ?? (error.type === "entity.too.large" ? 413 : 500);
-    return res.status(statusCode).json({ error: statusCode === 500 ? "Internal server error" : error.message });
+    return sendError(res, error);
   });
 
   return app;

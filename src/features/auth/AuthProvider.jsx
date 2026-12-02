@@ -40,15 +40,25 @@ export function AuthProvider({ children }) {
       setUser(profile.user);
       return profile.user;
     } catch (error) {
+      const metadata = session.user?.user_metadata ?? {};
       const pending = readPendingSignup(session.user?.email);
-      if (!pending) throw error;
-      const profile = await bootstrapAgencyAdmin(
-        { agencyName: pending.agencyName, fullName: pending.fullName },
-        session.access_token,
-      );
-      clearPendingSignup();
-      setUser(profile.user);
-      return profile.user;
+      const agencyName = metadata.agencyName || pending?.agencyName;
+      const fullName = metadata.fullName || pending?.fullName;
+      try {
+        const profile = await bootstrapAgencyAdmin(
+          {
+            ...(agencyName ? { agencyName } : {}),
+            ...(fullName ? { fullName } : {}),
+          },
+          session.access_token,
+        );
+        clearPendingSignup();
+        setUser(profile.user);
+        return profile.user;
+      } catch (bootstrapError) {
+        if (agencyName || fullName) throw bootstrapError;
+        throw error;
+      }
     }
   }, []);
 

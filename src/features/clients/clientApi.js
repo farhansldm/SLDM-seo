@@ -2,6 +2,7 @@ import { apiRequest } from "../../lib/apiClient.js";
 
 export const fetchClients = () => apiRequest("/clients");
 export const fetchTeamMembers = () => apiRequest("/team-members");
+export const inviteTeamMember = (body) => apiRequest("/team-members", { method: "POST", body: JSON.stringify(body) });
 export const createClient = (input) => apiRequest("/clients", { method: "POST", body: JSON.stringify(input) });
 export const updateClient = (clientId, input) => apiRequest(`/clients/${clientId}`, { method: "PATCH", body: JSON.stringify(input) });
 export const deleteClient = (clientId) => apiRequest(`/clients/${clientId}`, { method: "DELETE" });

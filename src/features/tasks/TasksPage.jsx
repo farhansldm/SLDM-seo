@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bell, Columns3, List, MessageSquare, Paperclip, Plus, RefreshCw, Trash2, Users } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { formatDateTime } from "../../lib/formatDate.js";
 
@@ -107,18 +107,9 @@ export function TasksPage() {
       setIsLoading(true);
       setError("");
       try {
-        const requests = [
-          user?.role === "employee" ? fetchMyTasks() : fetchTasks(),
-          fetchNotifications(),
-          canManage ? fetchAlerts() : Promise.resolve({ alerts: [] }),
-          canManage ? fetchTeamMembers() : Promise.resolve({ users: [] }),
-        ];
-        const [taskData, notificationData, alertData, teamData] = await Promise.all(requests);
+        const taskData = user?.role === "employee" ? await fetchMyTasks() : await fetchTasks();
         if (!active) return;
         setTasks(taskData.tasks ?? []);
-        setNotifications(notificationData.notifications ?? []);
-        setAlerts(alertData.alerts ?? []);
-        setTeam(teamData.users ?? []);
         const deepLink = searchParams.get("task");
         if (deepLink) {
           const detail = await fetchTask(deepLink);
@@ -134,7 +125,17 @@ export function TasksPage() {
       }
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [canManage, searchParams, user?.role]);
+  }, [searchParams, user?.role]);
+
+  const openTaskId = selected?.id;
+  useEffect(() => {
+    if (!canManage || (!createOpen && !openTaskId)) return undefined;
+    let active = true;
+    fetchTeamMembers()
+      .then((data) => { if (active) setTeam(data.users ?? []); })
+      .catch((requestError) => { if (active) setError(requestError.message); });
+    return () => { active = false; };
+  }, [canManage, createOpen, openTaskId]);
 
   const assignableTeam = useMemo(() => {
     if (!clientId) return team;
@@ -164,7 +165,7 @@ export function TasksPage() {
       setForm(emptyTask);
       setCreateOpen(false);
       notify("Task created", "success");
-      await Promise.all([loadTasks(view === "mine" ? "mine" : "list"), loadInbox()]);
+      await loadTasks(view === "mine" ? "mine" : "list");
       if (response.task?.id) await openTask(response.task.id);
     });
   }
@@ -183,7 +184,7 @@ export function TasksPage() {
       const response = await updateTask(selected.id, { assignedTo: assigneeId || null });
       setSelected(response.task);
       notify(assigneeId ? "Task reassigned" : "Task unassigned", "success");
-      await Promise.all([loadTasks(view === "mine" ? "mine" : "list"), loadInbox()]);
+      await loadTasks(view === "mine" ? "mine" : "list");
     });
   }
 
@@ -240,7 +241,7 @@ export function TasksPage() {
           onClick={() => run(async () => {
             if (view === "workload") setWorkload(await fetchWorkload());
             else if (view === "alerts") await loadInbox();
-            else await Promise.all([loadTasks(view === "mine" ? "mine" : "list"), loadInbox()]);
+            else await loadTasks(view === "mine" ? "mine" : "list");
           })}
           variant="secondary"
         >
@@ -348,6 +349,7 @@ export function TasksPage() {
                   <option value="">Unassigned</option>
                   {assignableTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}
                 </Select>
+                {!assignableTeam.length ? <p className="field-hint">Nobody is assigned to this client yet. <Link to="/clients">Invite a manager or employee</Link> from the client team tab, then assign the task.</p> : null}
                 <Button onClick={changeAssignee} size="sm" variant="secondary">Update</Button>
               </div>
             ) : null}
@@ -409,6 +411,7 @@ export function TasksPage() {
             <option value="">Unassigned</option>
             {assignableTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}
           </Select>
+          {!assignableTeam.length ? <p className="field-hint">Nobody is assigned to this client yet. <Link to="/clients">Invite a manager or employee</Link> from the client team tab first.</p> : null}
           <Input label="Deadline" onChange={(event) => setForm({ ...form, deadline: event.target.value })} type="datetime-local" value={form.deadline} />
           <div className="ui-confirm-actions">
             <Button onClick={() => setCreateOpen(false)} variant="secondary">Cancel</Button>

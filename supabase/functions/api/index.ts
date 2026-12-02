@@ -61,6 +61,7 @@ function createTextPdf(text: string) {
 }
 
 Deno.serve(async (req) => {
+  const requestId = req.headers.get("x-request-id") ?? crypto.randomUUID();
   if (req.method === "OPTIONS")
     return new Response(null, { status: 204, headers: corsHeaders });
   try {
@@ -104,6 +105,6 @@ Deno.serve(async (req) => {
     }
     return json(result.payload, result.status);
   } catch (error) {
-    return fail(error);
+    return fail(error, requestId);
   }
 });

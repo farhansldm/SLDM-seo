@@ -53,8 +53,6 @@ export async function authRoutes(
   const email = identity.email?.toLowerCase();
   if (!email) throw new HttpError(422, "Supabase user email is required");
   const input = await body(req);
-  const agencyName = requiredString(input.agencyName, "agencyName", 2, 120);
-  const fullName = requiredString(input.fullName, "fullName", 2, 120);
 
   const { data: linked, error: linkedError } = await db
     .from("User")
@@ -91,6 +89,8 @@ export async function authRoutes(
     };
   }
 
+  const agencyName = requiredString(input.agencyName, "agencyName", 2, 120);
+  const fullName = requiredString(input.fullName, "fullName", 2, 120);
   const agencyId = crypto.randomUUID();
   const userId = crypto.randomUUID();
   const adminRoleId = await roleFor(db, "admin");

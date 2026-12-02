@@ -15,10 +15,32 @@ const readPermissions = [
 ];
 const managePermissions = ["website:manage_all", "website:manage_assigned"];
 
+function normalizeDomain(value: string) {
+  const text = value.trim().toLowerCase();
+  try {
+    return new URL(text.includes("://") ? text : `https://${text}`).hostname;
+  } catch {
+    return text.replace(/^https?:\/\//, "").split("/")[0];
+  }
+}
+
+async function assertUniqueDomain(
+  db: SupabaseClient,
+  clientId: string,
+  domain: string,
+  excludeId?: string,
+) {
+  const { data, error } = await db.from("Website").select("id, domain").eq("clientId", clientId);
+  if (error) throw error;
+  if ((data ?? []).some((website) => website.id !== excludeId && normalizeDomain(website.domain) === domain)) {
+    throw new HttpError(409, "This client already has that domain");
+  }
+}
+
 function websiteInput(input: Record<string, unknown>, partial = false) {
   const output: Record<string, unknown> = {};
   if (!partial || input.domain !== undefined)
-    output.domain = requiredString(input.domain, "domain", 3, 255);
+    output.domain = normalizeDomain(requiredString(input.domain, "domain", 3, 255));
   if (!partial || input.status !== undefined)
     output.status = typeof input.status === "string" ? input.status : "active";
   for (const field of [
@@ -87,6 +109,39 @@ async function hydrateWebsite(
   };
 }
 
+async function hydrateWebsiteList(
+  db: SupabaseClient,
+  websites: Array<Record<string, unknown>>,
+) {
+  if (!websites.length) return [];
+  const clientIds = [...new Set(websites.map((website) => website.clientId as string))];
+  const websiteIds = websites.map((website) => website.id as string);
+  const [clientsResult, competitorsResult] = await Promise.all([
+    db.from("Client").select("*").in("id", clientIds),
+    db.from("Competitor").select("*").in("websiteId", websiteIds).order("createdAt", { ascending: false }),
+  ]);
+  if (clientsResult.error) throw clientsResult.error;
+  if (competitorsResult.error) throw competitorsResult.error;
+  const clients = new Map((clientsResult.data ?? []).map((client) => [client.id, client]));
+  const competitors = competitorsResult.data ?? [];
+  const competitorIds = competitors.map((competitor) => competitor.id);
+  const backlinksResult = competitorIds.length
+    ? await db.from("CompetitorBacklink").select("*").in("competitorId", competitorIds)
+    : { data: [], error: null };
+  if (backlinksResult.error) throw backlinksResult.error;
+  return websites.map((website) => ({
+    ...website,
+    client: clients.get(website.clientId),
+    competitors: competitors
+      .filter((competitor) => competitor.websiteId === website.id)
+      .map((competitor) => ({
+        ...competitor,
+        backlinks: (backlinksResult.data ?? []).filter((item) => item.competitorId === competitor.id),
+      })),
+    tabs: tabs(website.id as string),
+  }));
+}
+
 async function competitorAccess(
   db: SupabaseClient,
   user: AppUser,
@@ -125,11 +180,7 @@ export async function websiteRoutes(
       if (error) throw error;
       return {
         status: 200,
-        payload: {
-          websites: await Promise.all(
-            (data ?? []).map((website) => hydrateWebsite(db, website)),
-          ),
-        },
+        payload: { websites: await hydrateWebsiteList(db, data ?? []) },
       };
     }
     if (req.method === "POST") {
@@ -139,6 +190,7 @@ export async function websiteRoutes(
         clientId,
         ...websiteInput(await body(req)),
       };
+      await assertUniqueDomain(db, clientId, String(record.domain));
       const { data, error } = await db
         .from("Website")
         .insert(record)
@@ -162,6 +214,7 @@ export async function websiteRoutes(
     const website = await assertWebsite(db, user, websiteId);
     if (req.method === "PATCH" && !websiteMatch[2]) {
       const input = websiteInput(await body(req), true);
+      if (input.domain !== undefined) await assertUniqueDomain(db, website.clientId as string, String(input.domain), websiteId);
       const { data, error } = await db
         .from("Website")
         .update(input)

@@ -126,6 +126,17 @@ async function hydrateClient(
   return result;
 }
 
+function groupByClient(rows: Array<Record<string, unknown>> | null) {
+  const grouped = new Map<string, Array<Record<string, unknown>>>();
+  for (const row of rows ?? []) {
+    const key = String(row.clientId);
+    const list = grouped.get(key) ?? [];
+    list.push(row);
+    grouped.set(key, list);
+  }
+  return grouped;
+}
+
 async function listClients(db: SupabaseClient, user: AppUser) {
   let query = db
     .from("Client")
@@ -139,9 +150,65 @@ async function listClients(db: SupabaseClient, user: AppUser) {
   }
   const { data, error } = await query;
   if (error) throw error;
-  return Promise.all(
-    (data ?? []).map((client) => hydrateClient(db, client, user.role)),
+  const clients = data ?? [];
+  const ids = clients.map((client) => client.id as string);
+  if (!ids.length) return [];
+
+  const [contactsResult, notesResult, assignmentsResult, websitesResult] =
+    await Promise.all([
+      db.from("ClientContact").select("*").in("clientId", ids),
+      db.from("ClientNote").select("*").in("clientId", ids).order("createdAt", { ascending: false }),
+      db.from("ClientAssignment").select("*").in("clientId", ids),
+      db.from("Website").select("*").in("clientId", ids).order("createdAt", { ascending: false }),
+    ]);
+  for (const result of [contactsResult, notesResult, assignmentsResult, websitesResult]) {
+    if (result.error) throw result.error;
+  }
+
+  const assignments = assignmentsResult.data ?? [];
+  const userIds = [...new Set(assignments.map((item) => item.userId))];
+  const usersResult = userIds.length
+    ? await db.from("User").select("id, email, fullName, roleId").in("id", userIds)
+    : { data: [], error: null };
+  if (usersResult.error) throw usersResult.error;
+  const roleIds = [...new Set((usersResult.data ?? []).map((item) => item.roleId))];
+  const rolesResult = roleIds.length
+    ? await db.from("Role").select("id, name").in("id", roleIds)
+    : { data: [], error: null };
+  if (rolesResult.error) throw rolesResult.error;
+  const roles = new Map((rolesResult.data ?? []).map((item) => [item.id, item]));
+  const users = new Map(
+    (usersResult.data ?? []).map((item) => [item.id, { ...item, role: roles.get(item.roleId) }]),
   );
+  const contacts = groupByClient(contactsResult.data);
+  const notes = groupByClient(notesResult.data);
+  const websites = groupByClient(websitesResult.data);
+  const assignmentGroups = groupByClient(
+    assignments.map((item) => ({ ...item, user: users.get(item.userId) })),
+  );
+
+  return clients.map((client) => {
+    const clientId = client.id as string;
+    const result: Record<string, unknown> = {
+      ...client,
+      contacts: contacts.get(clientId) ?? [],
+      notes: notes.get(clientId) ?? [],
+      assignments: assignmentGroups.get(clientId) ?? [],
+      websites: websites.get(clientId) ?? [],
+      healthScore: (() => {
+        const scores = (websites.get(clientId) ?? []).map((website) => website.seoScore).filter((score) => score != null);
+        if (!scores.length) return null;
+        return Math.round(scores.reduce((total, score) => total + Number(score), 0) / scores.length);
+      })(),
+    };
+    if (user.role === "client") {
+      delete result.retainerAmount;
+      delete result.retainerCycle;
+      delete result.notes;
+      delete result.assignments;
+    }
+    return result;
+  });
 }
 
 export async function clientRoutes(
@@ -193,6 +260,49 @@ export async function clientRoutes(
             .map((item) => item.clientId),
         })),
       },
+    };
+  }
+  if (req.method === "POST" && path === "/team-members") {
+    requirePermission(user, ...teamPermissions);
+    const input = await body(req);
+    const email = requiredString(input.email, "email", 3, 180).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new HttpError(422, "Invalid request", [{ field: "email", message: "Must be an email" }]);
+    }
+    const fullName = requiredString(input.fullName, "fullName", 2, 120);
+    const roleName = input.role === "manager" || input.role === "employee" ? input.role : "";
+    if (!roleName) throw new HttpError(422, "Role must be manager or employee");
+    const { data: existing, error: existingError } = await db.from("User").select("id").eq("email", email).maybeSingle();
+    if (existingError) throw existingError;
+    if (existing) throw new HttpError(409, "A user with this email already exists");
+    const { data: roleRow, error: roleLookupError } = await db.from("Role").select("id").eq("name", roleName).maybeSingle();
+    if (roleLookupError) throw roleLookupError;
+    if (!roleRow) throw new HttpError(422, "Role is not available");
+    const memberId = crypto.randomUUID();
+    const { error: insertError } = await db.from("User").insert({
+      id: memberId,
+      agencyId: user.agencyId,
+      roleId: roleRow.id,
+      email,
+      fullName,
+      isActive: true,
+    });
+    if (insertError) throw insertError;
+    const assignedClientIds: string[] = [];
+    if (typeof input.clientId === "string" && input.clientId) {
+      await assertClient(db, user, input.clientId);
+      const { error: assignmentError } = await db.from("ClientAssignment").insert({
+        id: crypto.randomUUID(),
+        clientId: input.clientId,
+        userId: memberId,
+      });
+      if (assignmentError) throw assignmentError;
+      assignedClientIds.push(input.clientId);
+      await activity(db, user.id, "client", input.clientId, "client.assigned", { userId: memberId });
+    }
+    return {
+      status: 201,
+      payload: { user: { id: memberId, email, fullName, role: roleName, assignedClientIds } },
     };
   }
   if (req.method === "POST" && path === "/clients") {

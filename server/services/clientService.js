@@ -98,6 +98,52 @@ export class ClientService {
     return { assignment };
   }
 
+  async inviteTeamMember(user, input) {
+    if (![roles.ADMIN, roles.MANAGER].includes(user.role)) {
+      const error = new Error("Insufficient permissions");
+      error.statusCode = 403;
+      throw error;
+    }
+    const email = input.email.trim().toLowerCase();
+    const existing = await this.repository.findUserByEmail(email);
+    if (existing) {
+      const error = new Error("A user with this email already exists");
+      error.statusCode = 409;
+      throw error;
+    }
+    const roleName = input.role === "manager" ? roles.MANAGER : roles.EMPLOYEE;
+    const role = await this.repository.findRoleByName(roleName);
+    if (!role) {
+      const error = new Error("Role is not available");
+      error.statusCode = 422;
+      throw error;
+    }
+    const member = await this.repository.createTeamMember({
+      agencyId: user.agencyId,
+      roleId: role.id,
+      email,
+      fullName: input.fullName.trim(),
+      isActive: true,
+    });
+    const assignedClientIds = [];
+    if (input.clientId) {
+      const client = await this.repository.findClientById(input.clientId);
+      assertClientAccess(user, client);
+      await this.repository.assignUser(input.clientId, member.id);
+      assignedClientIds.push(input.clientId);
+      await this.repository.createActivity({ actorId: user.id, entityType: "client", entityId: input.clientId, action: "client.assigned", metadata: { userId: member.id } });
+    }
+    return {
+      user: {
+        id: member.id,
+        email,
+        fullName: member.fullName,
+        role: roleName,
+        assignedClientIds,
+      },
+    };
+  }
+
   async listAssignableUsers(user) {
     const users = await this.repository.listAssignableUsers(user.agencyId);
     return {

@@ -41,7 +41,10 @@ export async function apiRequest(path, options = {}) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 403) throw new Error(payload.error ?? "You do not have permission for this action.");
-    if (response.status >= 500) throw new Error(payload.error ?? "The service is temporarily unavailable. Try again shortly.");
+    if (response.status >= 500) {
+      const reference = payload.requestId ? ` Reference ${payload.requestId}.` : "";
+      throw new Error(`${payload.error ?? "The service is temporarily unavailable. Try again shortly."}${reference}`);
+    }
     throw new Error(payload.error ?? "Request failed");
   }
   return payload;

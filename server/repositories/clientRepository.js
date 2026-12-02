@@ -49,6 +49,18 @@ export class PrismaClientRepository {
     return this.client.clientAssignment.create({ data: { clientId, userId } });
   }
 
+  findUserByEmail(email) {
+    return this.client.user.findUnique({ where: { email } });
+  }
+
+  findRoleByName(name) {
+    return this.client.role.findUnique({ where: { name } });
+  }
+
+  createTeamMember(data) {
+    return this.client.user.create({ data, include: { role: true, assignments: true } });
+  }
+
   listAssignableUsers(agencyId) {
     return this.client.user.findMany({
       where: { agencyId, isActive: true, role: { name: { in: [roles.MANAGER, roles.EMPLOYEE] } } },

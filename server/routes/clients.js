@@ -6,6 +6,7 @@ import { authenticate } from "../middleware/authenticate.js";
 import { requireAnyPermission } from "../middleware/requirePermission.js";
 import { PrismaClientRepository } from "../repositories/clientRepository.js";
 import { PrismaUserRepository } from "../repositories/userRepository.js";
+import { sendError } from "../http/errors.js";
 import { ClientService } from "../services/clientService.js";
 
 const clientSchema = z.object({
@@ -17,10 +18,15 @@ const clientSchema = z.object({
 const contactSchema = z.object({ name: z.string().optional(), email: z.string().email().optional(), phone: z.string().optional(), roleTitle: z.string().optional(), isPrimary: z.boolean().optional() });
 const noteSchema = z.object({ note: z.string().min(1) });
 const assignSchema = z.object({ userId: z.string().min(1) });
+const inviteSchema = z.object({
+  email: z.string().trim().email(),
+  fullName: z.string().trim().min(2).max(120),
+  role: z.enum(["manager", "employee"]),
+  clientId: z.string().min(1).optional(),
+});
 
 function handleError(res, error) {
-  const statusCode = error.statusCode ?? 500;
-  return res.status(statusCode).json({ error: statusCode === 500 ? "Internal server error" : error.message });
+  return sendError(res, error);
 }
 
 export function createClientRouter({ userRepository = new PrismaUserRepository(), clientRepository = new PrismaClientRepository(), authProvider = new SupabaseAuthProvider(), clientService } = {}) {
@@ -38,6 +44,10 @@ export function createClientRouter({ userRepository = new PrismaUserRepository()
 
   router.get("/team-members", canManageTeam, async (req, res) => {
     try { return res.json(await service.listAssignableUsers(req.auth)); } catch (error) { return handleError(res, error); }
+  });
+
+  router.post("/team-members", canManageTeam, async (req, res) => {
+    try { return res.status(201).json(await service.inviteTeamMember(req.auth, inviteSchema.parse(req.body))); } catch (error) { if (error instanceof z.ZodError) return res.status(422).json({ error: "Invalid request", issues: error.issues }); return handleError(res, error); }
   });
 
   router.post("/clients", canManageClients, async (req, res) => {

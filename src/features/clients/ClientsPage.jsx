@@ -8,10 +8,11 @@ import { useAuth } from "../auth/AuthProvider.jsx";
 import { fetchReports } from "../reports/reportApi.js";
 import { fetchTasks } from "../tasks/taskApi.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
-import { addClientContact, addClientNote, assignClientUser, createClient, deleteClient, fetchTeamMembers, updateClient } from "./clientApi.js";
+import { addClientContact, addClientNote, assignClientUser, createClient, deleteClient, fetchTeamMembers, inviteTeamMember, updateClient } from "./clientApi.js";
 
 const emptyClient = { companyName: "", status: "active", retainerAmount: "", retainerCycle: "monthly" };
 const emptyContact = { name: "", email: "", roleTitle: "", isPrimary: false };
+const emptyInvite = { fullName: "", email: "", role: "employee" };
 const tabs = [{ value: "overview", label: "Overview" }, { value: "contacts", label: "Contacts" }, { value: "websites", label: "Websites" }, { value: "team", label: "Team" }, { value: "notes", label: "Notes" }, { value: "tasks", label: "Tasks" }, { value: "reports", label: "Reports" }];
 
 function healthLabel(score) {
@@ -40,31 +41,51 @@ export function ClientsPage() {
   const [contact, setContact] = useState(emptyContact);
   const [note, setNote] = useState("");
   const [team, setTeam] = useState([]);
+  const [invite, setInvite] = useState(emptyInvite);
   const [assigneeId, setAssigneeId] = useState("");
   const [tasks, setTasks] = useState([]);
   const [reports, setReports] = useState([]);
+  const [reportsStatus, setReportsStatus] = useState("idle");
   const [recordsStatus, setRecordsStatus] = useState("loading");
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const selected = workspace.clients.find((client) => client.id === workspace.clientId) ?? null;
 
   useEffect(() => {
+    if (!selected?.id) return undefined;
+    const clientId = selected.id;
     let active = true;
-    const loadRecords = async () => {
+    const timeout = window.setTimeout(() => {
       setRecordsStatus("loading");
-      try {
-        const [teamData, taskData, reportData] = await Promise.all([
-          canManage ? fetchTeamMembers() : Promise.resolve({ users: [] }),
-          fetchTasks(),
-          canManage ? fetchReports() : Promise.resolve({ reports: [] }),
-        ]);
-        if (!active) return;
-        setTeam(teamData.users ?? []); setTasks(taskData.tasks ?? []); setReports(reportData.reports ?? []); setRecordsStatus("ready");
-      } catch (requestError) { if (active) { setError(requestError.message); setRecordsStatus("error"); } }
-    };
-    loadRecords();
+      setTasks([]);
+      fetchTasks(`?clientId=${encodeURIComponent(clientId)}`)
+        .then((data) => { if (active) { setTasks(data.tasks ?? []); setRecordsStatus("ready"); } })
+        .catch((requestError) => { if (active) { setError(requestError.message); setRecordsStatus("error"); } });
+    }, 0);
+    return () => { active = false; window.clearTimeout(timeout); };
+  }, [selected?.id]);
+
+  useEffect(() => {
+    if (activeTab !== "reports" || !canManage || !selected?.id) return undefined;
+    const clientId = selected.id;
+    let active = true;
+    const timeout = window.setTimeout(() => {
+      setReportsStatus("loading");
+      fetchReports(clientId)
+        .then((data) => { if (active) { setReports(data.reports ?? []); setReportsStatus("ready"); } })
+        .catch((requestError) => { if (active) { setError(requestError.message); setReportsStatus("error"); } });
+    }, 0);
+    return () => { active = false; window.clearTimeout(timeout); };
+  }, [activeTab, canManage, selected?.id]);
+
+  useEffect(() => {
+    if (activeTab !== "team" || !canManage) return undefined;
+    let active = true;
+    fetchTeamMembers()
+      .then((data) => { if (active) setTeam(data.users ?? []); })
+      .catch((requestError) => { if (active) setError(requestError.message); });
     return () => { active = false; };
-  }, [canManage]);
+  }, [activeTab, canManage]);
 
   const visibleClients = useMemo(() => workspace.clients.filter((client) => {
     const haystack = [client.companyName, ...(client.contacts ?? []).flatMap((item) => [item.name, item.email])].filter(Boolean).join(" ").toLowerCase();
@@ -72,7 +93,7 @@ export function ClientsPage() {
   }).sort((a, b) => sort === "health" ? (a.healthScore ?? 101) - (b.healthScore ?? 101) : sort === "newest" ? new Date(b.createdAt) - new Date(a.createdAt) : a.companyName.localeCompare(b.companyName)), [query, sort, status, workspace.clients]);
   const selectedTasks = tasks.filter((task) => task.clientId === selected?.id);
   const selectedReports = reports.filter((report) => report.clientId === selected?.id);
-  const unassignedTeam = team.filter((member) => !member.assignedClientIds.includes(selected?.id));
+  const unassignedTeam = team.filter((member) => !member.assignedClientIds?.includes(selected?.id));
 
   async function execute(callback) {
     setError(""); setIsSaving(true);
@@ -95,6 +116,19 @@ export function ClientsPage() {
   async function saveNote(event) {
     event.preventDefault();
     await execute(async () => { await addClientNote(selected.id, note); setNote(""); await workspace.refreshClients(); notify("Internal note added", "success"); });
+  }
+
+  async function inviteMember(event) {
+    event.preventDefault();
+    await execute(async () => {
+      await inviteTeamMember({ ...invite, clientId: selected.id });
+      setInvite(emptyInvite);
+      setTeam([]);
+      await workspace.refreshClients();
+      const data = await fetchTeamMembers();
+      setTeam(data.users ?? []);
+      notify("Teammate invited. They can sign up with this email, then be assigned tasks.", "success");
+    });
   }
 
   async function assignMember() {
@@ -123,10 +157,10 @@ export function ClientsPage() {
       {activeTab === "overview" ? <div className="client-overview-grid"><Panel title="Account summary"><dl className="detail-list"><div><dt>Health score</dt><dd>{healthLabel(selected.healthScore)}</dd></div><div><dt>Retainer</dt><dd>{money(selected.retainerAmount, selected.retainerCycle)}</dd></div><div><dt>Primary contact</dt><dd>{selected.contacts?.find((item) => item.isPrimary)?.name ?? selected.contacts?.[0]?.name ?? "Not set"}</dd></div><div><dt>Open tasks</dt><dd>{selectedTasks.filter((task) => !["done", "cancelled"].includes(task.status)).length}</dd></div></dl></Panel><Panel title="Delivery risk"><div className="risk-summary"><span className={selected.healthScore == null ? "watch" : selected.healthScore >= 80 ? "good" : "watch"}>{selected.healthScore == null ? "No audit yet" : selected.healthScore >= 80 ? "Healthy" : "Needs attention"}</span><p>{selected.websites?.length ? "Website delivery is active." : "Add a website to begin SEO delivery."}</p><p>{selectedTasks.some((task) => task.deadline && new Date(task.deadline) < new Date() && task.status !== "done") ? "There are overdue tasks requiring attention." : "No overdue work is recorded."}</p></div></Panel></div> : null}
       {activeTab === "contacts" ? <Panel actions={canManage ? <form className="inline-record-form" onSubmit={saveContact}><Input aria-label="Contact name" onChange={(event) => setContact({ ...contact, name: event.target.value })} placeholder="Name" required value={contact.name} /><Input aria-label="Contact email" onChange={(event) => setContact({ ...contact, email: event.target.value })} placeholder="Email" required type="email" value={contact.email} /><Input aria-label="Contact role" onChange={(event) => setContact({ ...contact, roleTitle: event.target.value })} placeholder="Role" value={contact.roleTitle} /><Checkbox checked={contact.isPrimary} label="Primary" onChange={(event) => setContact({ ...contact, isPrimary: event.target.checked })} /><Button disabled={isSaving} size="sm" type="submit">Add</Button></form> : null} title="Contacts"><div className="record-list">{selected.contacts?.length ? selected.contacts.map((item) => <div key={item.id}><span className="record-icon"><Mail size={16} /></span><span><strong>{item.name ?? "Unnamed contact"}</strong><small>{item.email ?? "No email"}{item.roleTitle ? ` · ${item.roleTitle}` : ""}</small></span>{item.isPrimary ? <Badge tone="info">Primary</Badge> : null}</div>) : <EmptyState description="Add the people who receive updates and reports." icon={Mail} title="No contacts" />}</div></Panel> : null}
       {activeTab === "websites" ? <Panel actions={<Link className="panel-link" to="/websites">Manage websites <ArrowRight size={14} /></Link>} title="Websites"><div className="record-list">{selected.websites?.length ? selected.websites.map((site) => <div key={site.id}><span className="record-icon"><Globe2 size={16} /></span><button className="client-name-button" onClick={() => { workspace.setWebsiteId(site.id); navigate("/websites"); }} type="button"><strong>{site.domain}</strong><small>{site.cms ?? "Platform not set"} · {site.businessCategory ?? "Category not set"}</small></button><Badge tone={site.status === "active" ? "success" : "neutral"}>{site.status}</Badge></div>) : <EmptyState description="Connect the first website for this client." icon={Globe2} title="No websites" />}</div></Panel> : null}
-      {activeTab === "team" ? <Panel actions={canManage ? <div className="team-assignment"><Select aria-label="Team member" onChange={(event) => setAssigneeId(event.target.value)} value={assigneeId}><option value="">Select team member</option>{unassignedTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}</Select><Button disabled={!assigneeId || isSaving} onClick={assignMember} size="sm">Assign</Button></div> : null} title="Assigned team"><div className="record-list">{selected.assignments?.length ? selected.assignments.map((assignment) => <div key={assignment.id}><span className="record-icon"><Users size={16} /></span><span><strong>{assignment.user.fullName ?? assignment.user.email}</strong><small>{assignment.user.role.name} · {assignment.user.email}</small></span></div>) : <EmptyState description="Assign a manager or specialist to own delivery." icon={Users} title="No team assigned" />}</div></Panel> : null}
+      {activeTab === "team" ? <Panel actions={canManage ? <div className="team-assignment"><Select aria-label="Team member" onChange={(event) => setAssigneeId(event.target.value)} value={assigneeId}><option value="">Select team member</option>{unassignedTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}</Select><Button disabled={!assigneeId || isSaving} onClick={assignMember} size="sm">Assign</Button></div> : null} title="Assigned team">{canManage ? <form className="inline-record-form" onSubmit={inviteMember}><Input aria-label="Teammate name" onChange={(event) => setInvite({ ...invite, fullName: event.target.value })} placeholder="Name" required value={invite.fullName} /><Input aria-label="Teammate email" onChange={(event) => setInvite({ ...invite, email: event.target.value })} placeholder="Email" required type="email" value={invite.email} /><Select aria-label="Teammate role" onChange={(event) => setInvite({ ...invite, role: event.target.value })} value={invite.role}><option value="employee">Employee</option><option value="manager">Manager</option></Select><Button disabled={isSaving} size="sm" type="submit">Invite</Button></form> : null}<div className="record-list">{selected.assignments?.length ? selected.assignments.map((assignment) => <div key={assignment.id}><span className="record-icon"><Users size={16} /></span><span><strong>{assignment.user.fullName ?? assignment.user.email}</strong><small>{assignment.user.role.name} · {assignment.user.email}</small></span></div>) : <EmptyState description="Invite a manager or employee, then assign them to this client." icon={Users} title="No team assigned" />}</div></Panel> : null}
       {activeTab === "notes" ? <Panel description="Visible to agency staff only. These notes never appear in the client portal." title="Internal notes">{canManage ? <form className="note-form" onSubmit={saveNote}><Textarea label="Add an internal note" onChange={(event) => setNote(event.target.value)} placeholder="Context, decisions, or delivery risks..." required value={note} /><Button disabled={!note.trim() || isSaving} icon={NotebookPen} type="submit">Save note</Button></form> : null}<div className="note-timeline">{selected.notes?.length ? [...selected.notes].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).map((item) => <article key={item.id}><span /><div><p>{item.note}</p><small>{formatDateTime(item.createdAt)}</small></div></article>) : <EmptyState description="Internal notes stay with the agency and are hidden from client users." icon={NotebookPen} title="No notes" />}</div></Panel> : null}
       {activeTab === "tasks" ? <Panel actions={<Link className="panel-link" to="/tasks">Open task workspace</Link>} title="Client tasks">{recordsStatus === "loading" ? <Skeleton lines={4} /> : recordsStatus === "error" ? <ErrorState description="Tasks for this client could not be loaded." title="Tasks unavailable" /> : <div className="record-list">{selectedTasks.length ? selectedTasks.slice(0, 10).map((task) => <div key={task.id}><span className="record-icon"><Search size={16} /></span><span><strong>{task.title}</strong><small>{task.priority} priority · {task.deadline ? formatDate(task.deadline) : "No deadline"}</small></span><Badge tone={task.status === "blocked" ? "danger" : task.status === "done" ? "success" : "neutral"}>{task.status.replaceAll("_", " ")}</Badge></div>) : <EmptyState description="Tasks linked to this client will appear here." title="No tasks" />}</div>}</Panel> : null}
-      {activeTab === "reports" ? <Panel actions={<Link className="panel-link" to="/reports">Open report library</Link>} description="Drafts stay internal until a report is approved for the client." title="Reports">{recordsStatus === "loading" ? <Skeleton lines={4} /> : <div className="record-list">{selectedReports.length ? selectedReports.map((report) => <div key={report.id}><span className="record-icon"><FileText size={16} /></span><span><strong>{report.title}</strong><small>{formatDate(report.createdAt)}</small></span><Badge tone={report.status === "approved" ? "success" : "neutral"}>{report.status}</Badge></div>) : <EmptyState description="Generated reports for this client will appear here." icon={FileText} title="No reports" />}</div>}</Panel> : null}
+      {activeTab === "reports" ? <Panel actions={<Link className="panel-link" to="/reports">Open report library</Link>} description="Drafts stay internal until a report is approved for the client." title="Reports">{reportsStatus === "loading" ? <Skeleton lines={4} /> : <div className="record-list">{selectedReports.length ? selectedReports.map((report) => <div key={report.id}><span className="record-icon"><FileText size={16} /></span><span><strong>{report.title}</strong><small>{formatDate(report.createdAt)}</small></span><Badge tone={report.status === "approved" ? "success" : "neutral"}>{report.status}</Badge></div>) : <EmptyState description="Generated reports for this client will appear here." icon={FileText} title="No reports" />}</div>}</Panel> : null}
     </div></section> : null}
 
     <Dialog description={`Update ${selected?.companyName ?? "this client"}.`} onClose={() => setEditOpen(false)} open={editOpen} title="Edit client"><form className="ui-form-stack" onSubmit={(event) => { event.preventDefault(); execute(async () => { await updateClient(selected.id, { ...form, retainerAmount: form.retainerAmount === "" ? null : Number(form.retainerAmount) }); setEditOpen(false); await workspace.refreshClients(); notify("Client updated", "success"); }); }}><Input label="Company name" onChange={(event) => setForm({ ...form, companyName: event.target.value })} required value={form.companyName} /><Select label="Status" onChange={(event) => setForm({ ...form, status: event.target.value })} value={form.status}><option value="active">Active</option><option value="paused">Paused</option><option value="churned">Churned</option></Select><div className="ui-form-grid"><Input label="Retainer amount" min="0" onChange={(event) => setForm({ ...form, retainerAmount: event.target.value })} type="number" value={form.retainerAmount} /><Select label="Billing cycle" onChange={(event) => setForm({ ...form, retainerCycle: event.target.value })} value={form.retainerCycle}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Annual</option></Select></div><div className="ui-confirm-actions"><Button onClick={() => setEditOpen(false)} variant="secondary">Cancel</Button><Button disabled={isSaving} type="submit">{isSaving ? "Saving..." : "Save client"}</Button></div></form></Dialog>

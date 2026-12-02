@@ -25,6 +25,8 @@ export class AuthService {
       return { user: toAuthContext(linkedUser) };
     }
 
+    if (!input.agencyName || !input.fullName) throw authError("Agency name and full name are required", 422);
+
     const agency = await this.userRepository.createAgencyAdmin({
       agencyName: input.agencyName,
       fullName: input.fullName,

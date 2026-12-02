@@ -6,17 +6,17 @@ import { env } from "../config/env.js";
 import { authenticate } from "../middleware/authenticate.js";
 import { SlidingWindowRateLimiter } from "../middleware/rateLimit.js";
 import { PrismaUserRepository } from "../repositories/userRepository.js";
+import { sendError } from "../http/errors.js";
 import { AuthService } from "../services/authService.js";
 
 const bootstrapSchema = z.object({
-  agencyName: z.string().trim().min(2).max(120),
-  fullName: z.string().trim().min(2).max(120),
+  agencyName: z.string().trim().min(2).max(120).optional(),
+  fullName: z.string().trim().min(2).max(120).optional(),
 });
 
 function handleError(res, error) {
   if (error instanceof z.ZodError) return res.status(422).json({ error: "Invalid request", issues: error.issues });
-  const statusCode = error.statusCode ?? 500;
-  return res.status(statusCode).json({ error: statusCode === 500 ? "Internal server error" : error.message });
+  return sendError(res, error);
 }
 
 export function createAuthRouter({

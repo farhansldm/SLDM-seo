@@ -6,6 +6,7 @@ import { authenticate } from "../middleware/authenticate.js";
 import { requireAnyPermission } from "../middleware/requirePermission.js";
 import { PrismaTaskRepository } from "../repositories/taskRepository.js";
 import { PrismaUserRepository } from "../repositories/userRepository.js";
+import { sendError } from "../http/errors.js";
 import { TaskService } from "../services/taskService.js";
 
 const statuses = ["todo", "in_progress", "blocked", "done", "cancelled"];
@@ -45,8 +46,7 @@ function validationError(res, error) {
 function handleError(res, error) {
   const validation = validationError(res, error);
   if (validation) return validation;
-  const statusCode = error.statusCode ?? 500;
-  return res.status(statusCode).json({ error: statusCode === 500 ? "Internal server error" : error.message });
+  return sendError(res, error);
 }
 
 export function createTaskRouter({

@@ -409,7 +409,7 @@ export function KeywordPage() {
       ) : null}
 
       {activeTab === "research" ? (
-        <Panel description="Generate related opportunities from a seed term, then track the ones worth measuring." title="Keyword research">
+        <Panel description="Sample ideas until a live keyword provider is connected. Track the ones worth measuring." title="Keyword research">
           <form
             className="keyword-research-form"
             onSubmit={(event) => {
@@ -423,7 +423,7 @@ export function KeywordPage() {
           >
             <Input label="Seed term" onChange={(event) => setSeed(event.target.value)} placeholder="e.g. dental clinic SEO" required value={seed} />
             <Input label="Market" readOnly value={market || "Set the website country to choose a market"} />
-            <Button disabled={!seed.trim() || isLoading} icon={Search} type="submit">Generate ideas</Button>
+            <Button disabled={!seed.trim() || isLoading} icon={Search} type="submit">Generate sample ideas</Button>
           </form>
           <div className="keyword-idea-grid">
             {ideas.length ? ideas.map((idea) => (
@@ -441,7 +441,7 @@ export function KeywordPage() {
       ) : null}
 
       {activeTab === "bulk" ? (
-        <Panel className="keyword-actions" description="Paste a CSV list, generate ranking history, or export the current filtered view." title="Bulk tools">
+        <Panel className="keyword-actions" description="Paste a CSV list, generate sample ranking history, or export the current filtered view. Generated history is sample data until a live rank provider is connected." title="Bulk tools">
           <Textarea aria-label="Keyword CSV data" onChange={(event) => setImportCsv(event.target.value)} value={importCsv} />
           <div className="keyword-action-buttons">
             <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => run(async () => {
@@ -455,16 +455,16 @@ export function KeywordPage() {
               setSelectedKeywordId(response.keywords?.[0]?.id ?? "");
               setRange("30");
               setActiveTab("tracked");
-              notify("30-day ranking history generated", "success");
-            })} variant="secondary">30-day history</Button>
+              notify("Sample 30-day ranking history generated", "success");
+            })} variant="secondary">Sample 30-day history</Button>
             <Button disabled={!websiteId || isLoading} icon={Play} onClick={() => run(async () => {
               const response = await generateRankings({ websiteId, days: 90 });
               setDashboard(response);
               setSelectedKeywordId(response.keywords?.[0]?.id ?? "");
               setRange("90");
               setActiveTab("tracked");
-              notify("90-day ranking history generated", "success");
-            })} variant="secondary">90-day history</Button>
+              notify("Sample 90-day ranking history generated", "success");
+            })} variant="secondary">Sample 90-day history</Button>
             <Button disabled={!websiteId || isLoading} icon={Download} onClick={handleExport} variant="secondary">Export CSV</Button>
           </div>
         </Panel>

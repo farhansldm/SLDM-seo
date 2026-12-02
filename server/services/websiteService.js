@@ -1,4 +1,5 @@
-﻿import { canAccessClient } from "../../shared/tenantScope.js";
+﻿import { normalizeDomain } from "../../shared/domain.js";
+import { canAccessClient } from "../../shared/tenantScope.js";
 
 function assertClientAccess(user, client) {
   if (!client || client.agencyId !== user.agencyId || !canAccessClient(user, client.id)) {
@@ -12,6 +13,15 @@ function assertWebsiteAccess(user, website) {
   if (!website || website.client.agencyId !== user.agencyId || !canAccessClient(user, website.clientId)) {
     const error = new Error("Website not found or access denied");
     error.statusCode = 404;
+    throw error;
+  }
+}
+
+async function assertUniqueDomain(repository, clientId, domain, excludeId) {
+  const websites = await repository.listWebsites({ clientId });
+  if (websites.some((website) => website.id !== excludeId && normalizeDomain(website.domain) === domain)) {
+    const error = new Error("This client already has that domain");
+    error.statusCode = 409;
     throw error;
   }
 }
@@ -35,7 +45,9 @@ export class WebsiteService {
   async createWebsite(user, clientId, input) {
     const client = await this.repository.findClientById(clientId);
     assertClientAccess(user, client);
-    const website = await this.repository.createWebsite({ ...input, clientId });
+    const domain = normalizeDomain(input.domain);
+    await assertUniqueDomain(this.repository, clientId, domain);
+    const website = await this.repository.createWebsite({ ...input, domain, clientId });
     await this.repository.createActivity({ actorId: user.id, entityType: "website", entityId: website.id, action: "website.created", metadata: { domain: website.domain } });
     return { website: { ...website, tabs: workspaceTabs(website.id) } };
   }
@@ -43,7 +55,12 @@ export class WebsiteService {
   async updateWebsite(user, websiteId, input) {
     const existing = await this.repository.findWebsiteById(websiteId);
     assertWebsiteAccess(user, existing);
-    const website = await this.repository.updateWebsite(websiteId, input);
+    const next = { ...input };
+    if (next.domain !== undefined) {
+      next.domain = normalizeDomain(next.domain);
+      await assertUniqueDomain(this.repository, existing.clientId, next.domain, websiteId);
+    }
+    const website = await this.repository.updateWebsite(websiteId, next);
     await this.repository.createActivity({ actorId: user.id, entityType: "website", entityId: website.id, action: "website.updated", metadata: input });
     return { website: { ...website, tabs: workspaceTabs(website.id) } };
   }

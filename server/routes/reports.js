@@ -7,6 +7,7 @@ import { authenticate } from "../middleware/authenticate.js";
 import { requireAnyPermission } from "../middleware/requirePermission.js";
 import { PrismaReportRepository } from "../repositories/reportRepository.js";
 import { PrismaUserRepository } from "../repositories/userRepository.js";
+import { sendError } from "../http/errors.js";
 import { ReportPdfService } from "../services/reportPdfService.js";
 import { ReportService } from "../services/reportService.js";
 
@@ -25,8 +26,7 @@ const listSchema = z.object({ clientId: z.string().min(1).optional() });
 
 function handleError(res, error) {
   if (error instanceof z.ZodError) return res.status(422).json({ error: "Invalid request", issues: error.issues });
-  const statusCode = error.statusCode ?? 500;
-  return res.status(statusCode).json({ error: statusCode === 500 ? "Internal server error" : error.message });
+  return sendError(res, error);
 }
 
 export function createReportRouter({

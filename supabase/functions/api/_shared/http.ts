@@ -16,29 +16,56 @@ export const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
 };
 
-export function json(data: unknown, status = 200) {
+export function json(
+  data: unknown,
+  status = 200,
+  extraHeaders: Record<string, string> = {},
+) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       ...corsHeaders,
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
+      ...extraHeaders,
     },
   });
 }
 
-export function fail(error: unknown) {
+function errorCode(status: number) {
+  if (status >= 500) return "internal_error";
+  if (status === 422) return "validation_error";
+  if (status === 404) return "not_found";
+  if (status === 409) return "conflict";
+  if (status === 403) return "forbidden";
+  if (status === 401) return "unauthorized";
+  return "request_error";
+}
+
+export function fail(error: unknown, requestId = crypto.randomUUID()) {
+  const headers = { "X-Request-Id": requestId };
   if (error instanceof HttpError) {
+    if (error.status >= 500) {
+      console.error(JSON.stringify({ requestId, code: "internal_error", message: error.message }));
+    }
     return json(
       {
-        error: error.message,
+        error: error.status === 500 ? "Internal server error" : error.message,
+        code: errorCode(error.status),
+        requestId,
         ...(error.details ? { issues: error.details } : {}),
       },
       error.status,
+      headers,
     );
   }
-  console.error(error);
-  return json({ error: "Internal server error" }, 500);
+  console.error(JSON.stringify({
+    requestId,
+    code: "internal_error",
+    message: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined,
+  }));
+  return json({ error: "Internal server error", code: "internal_error", requestId }, 500, headers);
 }
 
 export async function body(req: Request) {

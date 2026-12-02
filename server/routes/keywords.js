@@ -6,6 +6,7 @@ import { authenticate } from "../middleware/authenticate.js";
 import { requireAnyPermission } from "../middleware/requirePermission.js";
 import { PrismaKeywordRepository } from "../repositories/keywordRepository.js";
 import { PrismaUserRepository } from "../repositories/userRepository.js";
+import { sendError } from "../http/errors.js";
 import { KeywordService } from "../services/keywordService.js";
 
 const keywordSchema = z.object({
@@ -27,9 +28,7 @@ const rankingsSchema = z.object({ days: z.coerce.number().refine((value) => valu
 const ideasSchema = z.object({ seed: z.string().min(1), location: z.string().optional() });
 
 function handleError(res, error) {
-  const statusCode = error.statusCode ?? 500;
-  const message = statusCode === 500 ? "Internal server error" : error.message;
-  return res.status(statusCode).json({ error: message });
+  return sendError(res, error);
 }
 
 export function createKeywordRouter({

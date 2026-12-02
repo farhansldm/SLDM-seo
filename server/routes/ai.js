@@ -10,6 +10,7 @@ import { SlidingWindowRateLimiter } from "../middleware/rateLimit.js";
 import { requireAnyPermission } from "../middleware/requirePermission.js";
 import { PrismaAiRepository } from "../repositories/aiRepository.js";
 import { PrismaUserRepository } from "../repositories/userRepository.js";
+import { sendError } from "../http/errors.js";
 import { AiService } from "../services/aiService.js";
 
 const generateSchema = z.object({
@@ -23,8 +24,7 @@ const reviewSchema = z.object({ reviewStatus: z.enum(["approved", "rejected"]) }
 
 function handleError(res, error) {
   if (error instanceof z.ZodError) return res.status(422).json({ error: "Invalid request", issues: error.issues });
-  const statusCode = error.statusCode ?? 500;
-  return res.status(statusCode).json({ error: statusCode === 500 ? "Internal server error" : error.message });
+  return sendError(res, error);
 }
 
 export function createAiRouter({

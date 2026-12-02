@@ -2778,3 +2778,13 @@ textarea::placeholder {
   .keyword-summary { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .seo-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+.field-hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.field-hint a {
+  color: inherit;
+}
