@@ -47,8 +47,9 @@ export function ReportsPage() {
   }
 
   async function loadReports() {
-    const response = await fetchReports();
+    const response = clientId ? await fetchReports(clientId) : { reports: [] };
     setReports(response.reports);
+    setSelected((current) => response.reports.some((report) => report.id === current?.id) ? current : null);
   }
 
   async function openReport(id) {
@@ -61,9 +62,10 @@ export function ReportsPage() {
       setIsLoading(true);
       setError("");
       try {
-        const response = await fetchReports();
+        const response = clientId ? await fetchReports(clientId) : { reports: [] };
         if (!active) return;
         setReports(response.reports);
+        setSelected((current) => response.reports.some((report) => report.id === current?.id) ? current : null);
       } catch (requestError) {
         if (active) setError(requestError.message);
       } finally {
@@ -71,7 +73,7 @@ export function ReportsPage() {
       }
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, []);
+  }, [clientId]);
 
   async function submit(event) {
     event.preventDefault();
@@ -132,7 +134,7 @@ export function ReportsPage() {
                 action={canManage ? <Button icon={FilePlus2} onClick={() => setBuilderOpen(true)}>Build first report</Button> : null}
                 description="Draft reports stay internal until a manager approves them for the client portal."
                 icon={FileText}
-                title="No reports yet"
+                title={clientId ? "No reports for this client" : "No reports yet"}
               />
             )}
           </Panel>

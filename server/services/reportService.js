@@ -161,8 +161,19 @@ export class ReportService {
     return { report };
   }
 
-  async listReports(user) {
-    return { reports: await this.repository.listReports(reportWhere(user)) };
+  async listReports(user, clientId) {
+    if (clientId) {
+      const allowed = user.role === roles.ADMIN
+        || (user.role === roles.CLIENT && clientId === user.clientId)
+        || (user.assignedClientIds ?? []).includes(clientId);
+      if (!allowed) {
+        const error = new Error("Client not found or access denied");
+        error.statusCode = 404;
+        throw error;
+      }
+    }
+    const where = clientId ? { ...reportWhere(user), clientId } : reportWhere(user);
+    return { reports: await this.repository.listReports(where) };
   }
 
   async getReport(user, reportId) {

@@ -61,8 +61,9 @@ class MemoryKeywordRepository {
     return this.keywords
       .filter((keyword) => keyword.websiteId === websiteId)
       .filter((keyword) => !filters.intent || keyword.intent === filters.intent)
-      .filter((keyword) => !filters.device || keyword.device === filters.device)
-      .filter((keyword) => !filters.q || keyword.keyword.includes(filters.q))
+      .filter((keyword) => !filters.device || String(keyword.device).toLowerCase() === String(filters.device).toLowerCase())
+      .filter((keyword) => !filters.location || String(keyword.location ?? "").toLowerCase() === String(filters.location).toLowerCase())
+      .filter((keyword) => !filters.q || keyword.keyword.toLowerCase().includes(String(filters.q).toLowerCase()))
       .map((keyword) => ({
         ...keyword,
         group: this.groups.find((group) => group.id === keyword.groupId) ?? null,
@@ -179,4 +180,25 @@ describe("keyword intelligence routes", () => {
     expect(response.body.ideas).toHaveLength(10);
     expect(response.body.ideas[0]).toMatchObject({ source: "mock_research", location: "India" });
     expect(response.body.ideas[0].opportunityScore).toBeGreaterThan(0);
-  });});
+  });
+
+  it("blocks a duplicate keyword and imports a plain keyword list", async () => {
+    const app = makeApp();
+    const payload = { keyword: "car detailing near me", device: "desktop", location: "Australia" };
+    const first = await request(app).post("/api/v1/websites/website-1/keywords").set("Authorization", "Bearer admin-auth").send(payload);
+    const duplicate = await request(app).post("/api/v1/websites/website-1/keywords").set("Authorization", "Bearer admin-auth").send(payload);
+    const imported = await request(app)
+      .post("/api/v1/websites/website-1/keywords/import")
+      .set("Authorization", "Bearer admin-auth")
+      .send({ csv: "seo agency\nlocal seo" });
+    const filtered = await request(app).get("/api/v1/websites/website-1/keywords?q=agency").set("Authorization", "Bearer admin-auth");
+    const located = await request(app).get("/api/v1/websites/website-1/keywords?location=Australia").set("Authorization", "Bearer admin-auth");
+
+    expect(first.status).toBe(201);
+    expect(first.body.keyword.movement.status).toBeNull();
+    expect(duplicate.status).toBe(409);
+    expect(imported.body).toMatchObject({ imported: 2, skipped: 0 });
+    expect(filtered.body.keywords.map((keyword) => keyword.keyword)).toEqual(["seo agency"]);
+    expect(located.body.keywords.map((keyword) => keyword.keyword)).toEqual(["car detailing near me"]);
+  });
+});

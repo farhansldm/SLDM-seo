@@ -51,17 +51,17 @@ function assertWebsiteAccess(user, website) {
 }
 
 function movementForKeyword(keyword) {
-  const rankings = keyword.rankings ?? [];
+  const rankings = (keyword.rankings ?? []).filter((ranking) => ranking.rankPosition != null);
   const first = rankings[0]?.rankPosition ?? null;
   const latest = rankings.at(-1)?.rankPosition ?? null;
   const previous = rankings.at(-2)?.rankPosition ?? null;
-  const delta = latest && first ? first - latest : 0;
+  const delta = latest != null && first != null ? first - latest : null;
 
   return {
     latest,
     previous,
     delta,
-    status: !latest || !previous ? "unchanged" : latest < previous ? "improved" : latest > previous ? "declined" : "unchanged",
+    status: latest == null || previous == null ? null : latest < previous ? "improved" : latest > previous ? "declined" : "unchanged",
     top3: latest !== null && latest <= 3,
     top10: latest !== null && latest <= 10,
     top100: latest !== null && latest <= 100,
@@ -109,14 +109,25 @@ function generateRankings(keyword, days) {
   });
 }
 
-function parseCsv(csv) {
-  const rows = csv.trim().split(/\r?\n/).filter(Boolean);
+function parseKeywordImport(csv) {
+  const rows = String(csv ?? "").replace(/^\uFEFF/, "").trim().split(/\r?\n/).map((row) => row.trim()).filter(Boolean);
   if (!rows.length) return [];
-  const headers = rows[0].split(",").map((header) => header.trim());
+  const headers = rows[0].split(",").map((header) => header.trim().toLowerCase());
+  if (!headers.includes("keyword")) {
+    return rows.map((row) => ({ keyword: row.split(",")[0].trim() }));
+  }
   return rows.slice(1).map((row) => {
     const values = row.split(",").map((value) => value.trim());
     return Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ""]));
-  });
+  }).filter((row) => row.keyword);
+}
+
+function keywordIdentity(input) {
+  return [
+    String(input.keyword ?? "").trim().toLowerCase(),
+    String(input.location ?? "").trim().toLowerCase(),
+    String(input.device || "desktop").trim().toLowerCase(),
+  ].join("|");
 }
 
 function escapeCsv(value) {
@@ -146,11 +157,22 @@ export class KeywordService {
     return this.keywordRepository.createGroup(websiteId, name);
   }
 
+  async assertUniqueKeyword(websiteId, input, excludeId) {
+    const existing = await this.keywordRepository.listKeywords(websiteId, {});
+    const identity = keywordIdentity(input);
+    if (existing.some((keyword) => keyword.id !== excludeId && keywordIdentity(keyword) === identity)) {
+      const error = new Error("This keyword is already tracked for that location and device");
+      error.statusCode = 409;
+      throw error;
+    }
+  }
+
   async createKeyword(user, websiteId, input) {
     const website = await this.keywordRepository.findWebsiteById(websiteId);
     assertWebsiteAccess(user, website);
     const normalized = normalizeKeyword(input);
     assertValidKeyword(normalized);
+    await this.assertUniqueKeyword(websiteId, normalized);
     return withMovement(await this.keywordRepository.createKeyword(websiteId, normalized));
   }
 
@@ -159,6 +181,7 @@ export class KeywordService {
     assertWebsiteAccess(user, keyword?.website);
     const normalized = normalizeKeyword({ ...keyword, ...input });
     assertValidKeyword(normalized);
+    await this.assertUniqueKeyword(keyword.websiteId, normalized, keywordId);
     return withMovement(await this.keywordRepository.updateKeyword(keywordId, normalized));
   }
 
@@ -178,7 +201,7 @@ export class KeywordService {
     return this.listDashboard(user, websiteId, {});
   }
 
-  generateKeywordIdeas(seed, location = "United States") {
+  generateKeywordIdeas(seed, location = "") {
     const base = String(seed ?? "").trim().toLowerCase();
     if (!base) return { ideas: [] };
     const patterns = [
@@ -190,7 +213,7 @@ export class KeywordService {
       [`${base} pricing`, "transactional"],
       [`${base} vs alternatives`, "commercial"],
       [`how to choose ${base}`, "informational"],
-      [`${location} ${base}`, "transactional"],
+      [location ? `${location} ${base}` : `${base} local`, "transactional"],
       [`affordable ${base}`, "transactional"],
     ];
     const ideas = patterns.map(([keyword, intent], index) => {
@@ -216,14 +239,20 @@ export class KeywordService {
   async importKeywords(user, websiteId, payload) {
     const website = await this.keywordRepository.findWebsiteById(websiteId);
     assertWebsiteAccess(user, website);
-    const rows = typeof payload.csv === "string" ? parseCsv(payload.csv) : payload.keywords ?? [];
+    const rows = typeof payload.csv === "string" ? parseKeywordImport(payload.csv) : payload.keywords ?? [];
     const created = [];
+    let skipped = 0;
     for (const row of rows) {
       const normalized = normalizeKeyword(row);
-      assertValidKeyword(normalized);
+      if (!normalized.keyword) continue;
+      const existing = await this.keywordRepository.listKeywords(websiteId, {});
+      if (existing.some((keyword) => keywordIdentity(keyword) === keywordIdentity(normalized))) {
+        skipped += 1;
+        continue;
+      }
       created.push(withMovement(await this.keywordRepository.createKeyword(websiteId, normalized)));
     }
-    return { imported: created.length, keywords: created };
+    return { imported: created.length, skipped, keywords: created };
   }
 
   async exportKeywords(user, websiteId, filters) {

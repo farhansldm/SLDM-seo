@@ -31,8 +31,8 @@ export class PrismaKeywordRepository {
       websiteId,
       ...(filters.groupId ? { groupId: filters.groupId } : {}),
       ...(filters.intent ? { intent: filters.intent } : {}),
-      ...(filters.device ? { device: filters.device } : {}),
-      ...(filters.location ? { location: filters.location } : {}),
+      ...(filters.device ? { device: { equals: filters.device, mode: "insensitive" } } : {}),
+      ...(filters.location ? { location: { equals: filters.location, mode: "insensitive" } } : {}),
       ...(filters.q ? { keyword: { contains: filters.q, mode: "insensitive" } } : {}),
     };
 

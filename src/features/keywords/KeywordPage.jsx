@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Download, Minus, Play, RefreshCw, Search, Upload } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Download, Minus, Pencil, Play, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { Alert, Badge, Button, ContextSummary, DataTable, Dialog, EmptyState, ErrorState, Input, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
-import { createKeyword, exportKeywords, fetchKeywordDashboard, generateRankings, importKeywords, researchKeywords } from "./keywordApi.js";
+import { createKeyword, createKeywordGroup, deleteKeyword, exportKeywords, fetchKeywordDashboard, generateRankings, importKeywords, researchKeywords, updateKeyword } from "./keywordApi.js";
 
 const FILTER_STORAGE = "seo_keyword_filters";
 const initialFilters = { q: "", intent: "", device: "", location: "", movement: "" };
-const initialKeyword = { keyword: "", searchVolume: "", difficulty: "", cpc: "", intent: "commercial", device: "desktop", location: "United States", language: "en", source: "manual" };
+const initialKeyword = { keyword: "", searchVolume: "", difficulty: "", cpc: "", intent: "commercial", device: "desktop", location: "", language: "en", source: "manual" };
+
+function websiteLocation(website) {
+  if (website?.primaryCountry) return website.primaryCountry;
+  const locations = Array.isArray(website?.targetLocations) ? website.targetLocations : [];
+  return locations.find(Boolean) ?? "";
+}
 const workspaceTabs = [
   { value: "tracked", label: "Tracked keywords" },
   { value: "research", label: "Research ideas" },
@@ -41,6 +47,7 @@ function movementLabel(status) {
 }
 
 function MovementBadge({ status, change }) {
+  if (!status) return <span className="keyword-unmeasured">—</span>;
   const Icon = status === "improved" ? ArrowUpRight : status === "declined" ? ArrowDownRight : Minus;
   const tone = status === "improved" ? "success" : status === "declined" ? "danger" : "neutral";
   const delta = change == null || change === 0 ? "" : change > 0 ? ` +${change}` : ` ${change}`;
@@ -65,6 +72,8 @@ export function KeywordPage() {
   const [selectedKeywordId, setSelectedKeywordId] = useState("");
   const [range, setRange] = useState("30");
   const [addOpen, setAddOpen] = useState(false);
+  const [editingId, setEditingId] = useState("");
+  const [groupName, setGroupName] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
@@ -120,6 +129,8 @@ export function KeywordPage() {
     return [...groups.entries()].sort((a, b) => b[1] - a[1]);
   }, [dashboard]);
 
+  const market = websiteLocation(selectedWebsite);
+  const filtersActive = Boolean(filters.q || filters.intent || filters.device || filters.location || filters.movement);
   const visibleKeywords = useMemo(() => {
     const rows = dashboard?.keywords ?? [];
     if (!filters.movement) return rows;
@@ -140,25 +151,85 @@ export function KeywordPage() {
     { key: "intent", label: "Intent", render: (row) => <Badge tone="info">{row.intent ?? "Unknown"}</Badge> },
     { key: "searchVolume", label: "Volume", render: (row) => row.searchVolume ?? "-" },
     { key: "difficulty", label: "Difficulty", render: (row) => row.difficulty ?? "-" },
-    { key: "latest", label: "Position", render: (row) => row.movement?.latest ?? "-" },
+    { key: "latest", label: "Position", render: (row) => row.movement?.latest ?? "—" },
     {
       key: "movement",
       label: "Movement",
       render: (row) => {
         const change = row.movement?.previous != null && row.movement?.latest != null ? row.movement.previous - row.movement.latest : null;
-        return <MovementBadge change={change} status={row.movement?.status ?? "unchanged"} />;
+        return <MovementBadge change={change} status={row.movement?.status} />;
       },
     },
+    {
+      key: "actions",
+      label: "Actions",
+      render: (row) => (
+        <div className="audit-row-actions">
+          <Button onClick={() => openEditor(row)} size="sm" variant="secondary" icon={Pencil}>Edit</Button>
+          <Button onClick={() => removeKeyword(row)} size="sm" variant="danger" icon={Trash2}>Delete</Button>
+        </div>
+      ),
+    },
   ];
+
+  function openAdd() {
+    setEditingId("");
+    setKeywordForm({ ...initialKeyword, location: websiteLocation(selectedWebsite) });
+    setAddOpen(true);
+  }
+
+  function openEditor(row) {
+    setEditingId(row.id);
+    setKeywordForm({
+      keyword: row.keyword ?? "",
+      searchVolume: row.searchVolume ?? "",
+      difficulty: row.difficulty ?? "",
+      cpc: row.cpc ?? "",
+      intent: row.intent || "commercial",
+      device: row.device || "desktop",
+      location: row.location || websiteLocation(selectedWebsite),
+      language: row.language || "en",
+      source: row.source || "manual",
+    });
+    setAddOpen(true);
+  }
 
   async function handleCreateKeyword(event) {
     event.preventDefault();
     await run(async () => {
-      await createKeyword({ websiteId, input: keywordForm });
-      setKeywordForm(initialKeyword);
+      const input = {
+        ...keywordForm,
+        location: keywordForm.location || websiteLocation(selectedWebsite),
+        searchVolume: keywordForm.searchVolume === "" ? null : keywordForm.searchVolume,
+        difficulty: keywordForm.difficulty === "" ? null : keywordForm.difficulty,
+        cpc: keywordForm.cpc === "" ? null : keywordForm.cpc,
+      };
+      if (editingId) await updateKeyword({ keywordId: editingId, input });
+      else await createKeyword({ websiteId, input });
+      setKeywordForm({ ...initialKeyword, location: websiteLocation(selectedWebsite) });
+      setEditingId("");
       setAddOpen(false);
       await loadDashboard();
-      notify("Keyword added to tracking", "success");
+      notify(editingId ? "Keyword updated" : "Keyword added to tracking", "success");
+    });
+  }
+
+  async function removeKeyword(row) {
+    if (!window.confirm(`Stop tracking "${row.keyword}"?`)) return;
+    await run(async () => {
+      await deleteKeyword(row.id);
+      await loadDashboard();
+      notify("Keyword removed from tracking", "success");
+    });
+  }
+
+  async function handleCreateGroup(event) {
+    event.preventDefault();
+    await run(async () => {
+      await createKeywordGroup({ websiteId, name: groupName.trim() });
+      setGroupName("");
+      await loadDashboard();
+      notify("Keyword group created", "success");
     });
   }
 
@@ -190,7 +261,9 @@ export function KeywordPage() {
       const link = document.createElement("a");
       link.href = url;
       link.download = `keywords-${selectedWebsite?.domain ?? "export"}.csv`;
+      document.body.appendChild(link);
       link.click();
+      link.remove();
       URL.revokeObjectURL(url);
       notify("Keyword export downloaded", "success");
     });
@@ -199,7 +272,7 @@ export function KeywordPage() {
   return (
     <main className="page-shell keyword-page">
       <PageHeader
-        actions={<Button disabled={!websiteId} icon={Search} onClick={() => setAddOpen(true)}>Add keyword</Button>}
+        actions={<Button disabled={!websiteId} icon={Search} onClick={openAdd}>Add keyword</Button>}
         description="Research opportunities, track ranking movement, and manage keyword lists for the active website."
         eyebrow="Search intelligence"
         title="Keywords"
@@ -220,6 +293,7 @@ export function KeywordPage() {
           <option value="desktop">Desktop</option>
           <option value="mobile">Mobile</option>
         </Select>
+        <Input label="Location" onChange={(event) => setFilters({ ...filters, location: event.target.value })} placeholder="Market" value={filters.location} />
         <Select label="Movement" onChange={(event) => setFilters({ ...filters, movement: event.target.value })} value={filters.movement}>
           <option value="">All movement</option>
           <option value="improved">Improved</option>
@@ -298,7 +372,7 @@ export function KeywordPage() {
                 <span>Latest position {selectedKeyword.movement?.latest ?? "—"}</span>
                 <MovementBadge
                   change={selectedKeyword.movement?.previous != null && selectedKeyword.movement?.latest != null ? selectedKeyword.movement.previous - selectedKeyword.movement.latest : null}
-                  status={selectedKeyword.movement?.status ?? "unchanged"}
+                  status={selectedKeyword.movement?.status}
                 />
               </div>
             ) : null}
@@ -311,11 +385,24 @@ export function KeywordPage() {
               <DataTable
                 caption="Tracked keywords"
                 columns={columns}
-                empty={<EmptyState action={<Button icon={Search} onClick={() => setAddOpen(true)}>Add keyword</Button>} description="Add a keyword, import a CSV, or research ideas to begin tracking." title="No tracked keywords" />}
+                empty={filtersActive
+                  ? <EmptyState description="Try a different search, intent, device, location, or movement." title="No keywords match your filters" />
+                  : <EmptyState action={<Button icon={Search} onClick={openAdd}>Add keyword</Button>} description="Add a keyword, import a CSV, or research ideas to begin tracking." title="No tracked keywords" />}
                 rowClassName={(row) => row.id === selectedKeyword?.id ? "is-selected" : undefined}
                 rows={visibleKeywords}
               />
             )}
+          </Panel>
+          <Panel description="Custom groups sit alongside the intent summary above." title="Keyword groups">
+            {dashboard?.groups?.length ? (
+              <div className="keyword-intent-groups">
+                {dashboard.groups.map((group) => <span key={group.id}><strong>{group.name}</strong></span>)}
+              </div>
+            ) : <EmptyState description="Create a group when you want a list that is not based on search intent." title="No custom groups" />}
+            <form className="keyword-research-form" onSubmit={handleCreateGroup}>
+              <Input label="Group name" onChange={(event) => setGroupName(event.target.value)} placeholder="e.g. Service pages" required value={groupName} />
+              <Button disabled={!websiteId || !groupName.trim() || isLoading} type="submit">Create group</Button>
+            </form>
           </Panel>
         </section>
       ) : null}
@@ -327,13 +414,14 @@ export function KeywordPage() {
             onSubmit={(event) => {
               event.preventDefault();
               run(async () => {
-                const response = await researchKeywords({ seed, location: filters.location || selectedWebsite?.primaryCountry || "United States" });
+                const response = await researchKeywords({ seed, location: market });
                 setIdeas(response.ideas ?? []);
                 notify(`${response.ideas?.length ?? 0} ideas generated`, "success");
               });
             }}
           >
             <Input label="Seed term" onChange={(event) => setSeed(event.target.value)} placeholder="e.g. dental clinic SEO" required value={seed} />
+            <Input label="Market" readOnly value={market || "Set the website country to choose a market"} />
             <Button disabled={!seed.trim() || isLoading} icon={Search} type="submit">Generate ideas</Button>
           </form>
           <div className="keyword-idea-grid">
@@ -355,15 +443,33 @@ export function KeywordPage() {
         <Panel className="keyword-actions" description="Paste a CSV list, generate ranking history, or export the current filtered view." title="Bulk tools">
           <Textarea aria-label="Keyword CSV data" onChange={(event) => setImportCsv(event.target.value)} value={importCsv} />
           <div className="keyword-action-buttons">
-            <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => run(async () => { await importKeywords({ websiteId, csv: importCsv }); await loadDashboard(); notify("Keyword list imported", "success"); })}>Import CSV</Button>
-            <Button disabled={!websiteId || isLoading} icon={Play} onClick={() => run(async () => { setDashboard(await generateRankings({ websiteId, days: 30 })); notify("30-day ranking history generated", "success"); })} variant="secondary">30-day history</Button>
-            <Button disabled={!websiteId || isLoading} icon={Play} onClick={() => run(async () => { setDashboard(await generateRankings({ websiteId, days: 90 })); notify("90-day ranking history generated", "success"); })} variant="secondary">90-day history</Button>
+            <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => run(async () => {
+              const result = await importKeywords({ websiteId, csv: importCsv });
+              await loadDashboard();
+              notify(result.imported ? `Imported ${result.imported} keyword${result.imported === 1 ? "" : "s"}${result.skipped ? `, ${result.skipped} already tracked` : ""}` : "Those keywords are already tracked", result.imported ? "success" : "warning");
+            })}>Import CSV</Button>
+            <Button disabled={!websiteId || isLoading} icon={Play} onClick={() => run(async () => {
+              const response = await generateRankings({ websiteId, days: 30 });
+              setDashboard(response);
+              setSelectedKeywordId(response.keywords?.[0]?.id ?? "");
+              setRange("30");
+              setActiveTab("tracked");
+              notify("30-day ranking history generated", "success");
+            })} variant="secondary">30-day history</Button>
+            <Button disabled={!websiteId || isLoading} icon={Play} onClick={() => run(async () => {
+              const response = await generateRankings({ websiteId, days: 90 });
+              setDashboard(response);
+              setSelectedKeywordId(response.keywords?.[0]?.id ?? "");
+              setRange("90");
+              setActiveTab("tracked");
+              notify("90-day ranking history generated", "success");
+            })} variant="secondary">90-day history</Button>
             <Button disabled={!websiteId || isLoading} icon={Download} onClick={handleExport} variant="secondary">Export CSV</Button>
           </div>
         </Panel>
       ) : null}
 
-      <Dialog description="Add one search term to the active website." onClose={() => setAddOpen(false)} open={addOpen} title="Add keyword">
+      <Dialog description={editingId ? "Update this tracked search term." : "Add one search term to the active website."} onClose={() => { setAddOpen(false); setEditingId(""); }} open={addOpen} title={editingId ? "Edit keyword" : "Add keyword"}>
         <form className="ui-form-stack" onSubmit={handleCreateKeyword}>
           <Input label="Keyword" onChange={(event) => setKeywordForm({ ...keywordForm, keyword: event.target.value })} placeholder="e.g. local SEO agency" required value={keywordForm.keyword} />
           <div className="ui-form-grid">
@@ -384,8 +490,8 @@ export function KeywordPage() {
           </div>
           <Input label="Location" onChange={(event) => setKeywordForm({ ...keywordForm, location: event.target.value })} value={keywordForm.location} />
           <div className="ui-confirm-actions">
-            <Button onClick={() => setAddOpen(false)} variant="secondary">Cancel</Button>
-            <Button disabled={isLoading || !websiteId} type="submit">{isLoading ? "Saving..." : "Add keyword"}</Button>
+            <Button onClick={() => { setAddOpen(false); setEditingId(""); }} variant="secondary">Cancel</Button>
+            <Button disabled={isLoading || !websiteId} type="submit">{isLoading ? "Saving..." : editingId ? "Save keyword" : "Add keyword"}</Button>
           </div>
         </form>
       </Dialog>

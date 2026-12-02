@@ -19,11 +19,13 @@ const movement = (r: Record<string, unknown>[]) => {
     previous,
     delta: latest && a[0] ? a[0] - latest : 0,
     status:
-      !latest || !previous || latest === previous
-        ? "unchanged"
+      latest == null || previous == null
+        ? null
         : latest < previous
           ? "improved"
-          : "declined",
+          : latest > previous
+            ? "declined"
+            : "unchanged",
     top3: !!latest && latest <= 3,
     top10: !!latest && latest <= 10,
     top100: !!latest && latest <= 100,
@@ -60,6 +62,12 @@ async function dashboard(db: SupabaseClient, websiteId: string, url: URL) {
     const v = url.searchParams.get(key);
     if (v) list = list.filter((x) => String(x[key]) === v);
   }
+  const query = url.searchParams.get("q")?.trim().toLowerCase();
+  const device = url.searchParams.get("device")?.trim().toLowerCase();
+  const location = url.searchParams.get("location")?.trim().toLowerCase();
+  if (query) list = list.filter((x) => String(x.keyword ?? "").toLowerCase().includes(query));
+  if (device) list = list.filter((x) => String(x.device ?? "").toLowerCase() === device);
+  if (location) list = list.filter((x) => String(x.location ?? "").toLowerCase() === location);
   const ids = list.map((x) => x.id);
   const rr = ids.length
     ? await db
@@ -90,6 +98,31 @@ async function dashboard(db: SupabaseClient, websiteId: string, url: URL) {
     },
   };
 }
+function keywordIdentity(input: Record<string, unknown>) {
+  return [
+    String(input.keyword ?? "").trim().toLowerCase(),
+    String(input.location ?? "").trim().toLowerCase(),
+    String(input.device ?? "desktop").trim().toLowerCase(),
+  ].join("|");
+}
+
+async function assertUniqueKeyword(db: SupabaseClient, websiteId: string, input: Record<string, unknown>, excludeId = "") {
+  const { data, error } = await db.from("Keyword").select("id, keyword, location, device").eq("websiteId", websiteId);
+  if (error) throw error;
+  const identity = keywordIdentity(input);
+  if ((data ?? []).some((keyword) => keyword.id !== excludeId && keywordIdentity(keyword) === identity)) {
+    throw new HttpError(409, "This keyword is already tracked for that location and device");
+  }
+}
+
+function keywordRows(csv: string) {
+  const lines = String(csv ?? "").replace(/^\uFEFF/, "").trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (!lines.length) return [];
+  const headers = lines[0].split(",").map((header) => header.trim().toLowerCase());
+  if (!headers.includes("keyword")) return lines.map((line) => ({ keyword: line.split(",")[0].trim() }));
+  return lines.slice(1).map((line) => Object.fromEntries(line.split(",").map((value, index) => [headers[index], value.trim()])));
+}
+
 function keywordRecord(input: Record<string, unknown>) {
   return {
     keyword: requiredString(input.keyword, "keyword", 1, 300),
@@ -119,7 +152,7 @@ export async function keywordRoutes(
     requirePermission(user, ...read);
     const input = await body(req),
       seed = requiredString(input.seed, "seed"),
-      location = String(input.location ?? "United States");
+      location = String(input.location ?? "").trim();
     const suffixes = [
       "",
       " services",
@@ -172,6 +205,7 @@ export async function keywordRoutes(
     if (req.method === "PATCH") {
       const input = await body(req),
         record = keywordRecord({ ...existing, ...input });
+      await assertUniqueKeyword(db, existing.websiteId, record, existing.id);
       const { data, error } = await db
         .from("Keyword")
         .update(record)
@@ -229,6 +263,7 @@ export async function keywordRoutes(
       websiteId: wid,
       ...keywordRecord(await body(req)),
     };
+    await assertUniqueKeyword(db, wid, record);
     const { data, error } = await db
       .from("Keyword")
       .insert(record)
@@ -240,20 +275,21 @@ export async function keywordRoutes(
   if (req.method === "POST" && action === "import") {
     requirePermission(user, ...manage);
     const input = await body(req);
-    const lines = String(input.csv ?? "")
-      .trim()
-      .split(/\r?\n/);
-    const headers = (lines.shift() ?? "").split(",");
-    const rows = lines
-      .filter(Boolean)
-      .map((line) =>
-        Object.fromEntries(line.split(",").map((v, i) => [headers[i], v])),
-      );
-    const records = rows.map((x) => ({
-      id: crypto.randomUUID(),
-      websiteId: wid,
-      ...keywordRecord(x),
-    }));
+    const { data: current, error: currentError } = await db.from("Keyword").select("id, keyword, location, device").eq("websiteId", wid);
+    if (currentError) throw currentError;
+    const seen = new Set((current ?? []).map((keyword) => keywordIdentity(keyword)));
+    let skipped = 0;
+    const records = keywordRows(String(input.csv ?? "")).flatMap((row) => {
+      if (!String(row.keyword ?? "").trim()) return [];
+      const record = { id: crypto.randomUUID(), websiteId: wid, ...keywordRecord(row) };
+      const identity = keywordIdentity(record);
+      if (seen.has(identity)) {
+        skipped += 1;
+        return [];
+      }
+      seen.add(identity);
+      return [record];
+    });
     if (records.length) {
       const { error } = await db.from("Keyword").insert(records);
       if (error) throw error;
@@ -262,6 +298,7 @@ export async function keywordRoutes(
       status: 200,
       payload: {
         imported: records.length,
+        skipped,
         keywords: records.map((x) => enrich({ ...x, rankings: [] })),
       },
     };

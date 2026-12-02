@@ -59,6 +59,14 @@ function jsonValue(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+function withAnalystContext(text, client, input) {
+  const note = String(input.instructions ?? "").trim();
+  const withoutEmptyContext = String(text ?? "").replace(/\n*## Analyst context\s*(?:No additional instructions provided\.?)?\s*$/i, "").trim();
+  if (!note) return withoutEmptyContext;
+  const website = client.websites.find((item) => item.id === input.websiteId) ?? null;
+  return `${withoutEmptyContext}\n\n## Analyst context\nClient: ${client.companyName}\nWebsite: ${website?.domain ?? "not selected"}\n${note}`;
+}
+
 export class AiService {
   constructor(repository, provider, now = Date.now) {
     this.repository = repository;
@@ -94,7 +102,7 @@ export class AiService {
       const result = await this.provider.generate({ type: input.type, prompt });
       request = await this.repository.updateRequest(request.id, {
         status: "completed",
-        outputText: result.text,
+        outputText: withAnalystContext(result.text, client, input),
         outputPayload: jsonValue({ providerRequestId: result.providerRequestId, usage: result.usage }),
         durationMs: Math.max(0, this.now() - startedAt),
       });

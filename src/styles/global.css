@@ -885,6 +885,10 @@ textarea::placeholder {
   color: var(--color-danger);
 }
 
+.keyword-unmeasured {
+  color: var(--color-text-muted, #60717d);
+}
+
 .audit-row-actions {
   display: flex;
   gap: 8px;

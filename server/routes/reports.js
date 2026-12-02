@@ -21,6 +21,8 @@ const createSchema = z.object({
   if (value.periodEnd - value.periodStart > 366 * 86400000) context.addIssue({ code: "custom", message: "Report period cannot exceed 366 days", path: ["periodEnd"] });
 });
 
+const listSchema = z.object({ clientId: z.string().min(1).optional() });
+
 function handleError(res, error) {
   if (error instanceof z.ZodError) return res.status(422).json({ error: "Invalid request", issues: error.issues });
   const statusCode = error.statusCode ?? 500;
@@ -42,7 +44,7 @@ export function createReportRouter({
   router.use(authenticate(userRepository, authProvider));
 
   router.get("/reports", canReadReports, async (req, res) => {
-    try { return res.json(await service.listReports(req.auth)); } catch (error) { return handleError(res, error); }
+    try { return res.json(await service.listReports(req.auth, listSchema.parse(req.query).clientId)); } catch (error) { return handleError(res, error); }
   });
 
   router.post("/reports", canManageReports, async (req, res) => {

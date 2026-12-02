@@ -13,6 +13,15 @@ function reviewTone(status) {
   return "neutral";
 }
 
+function draftText(request) {
+  const text = String(request?.outputText ?? "");
+  const match = text.match(/\n*## Analyst context\s*([\s\S]*)$/i);
+  if (!match) return text;
+  const body = match[1].trim();
+  if (!body || /^no additional instructions provided\.?$/i.test(body)) return text.slice(0, match.index).trim();
+  return text;
+}
+
 function reviewCopy(request) {
   if (request.status === "failed") return { label: "Generation failed", status: "error", note: "This draft was not produced. Retry after checking provider configuration." };
   if (request.reviewStatus === "approved") return { label: "Approved for internal use", status: "success", note: "Approved research is still internal. Publish through client reports only." };
@@ -40,7 +49,10 @@ export function AiWorkspacePage() {
   }
 
   async function load() {
-    const [workflowResponse, historyResponse] = await Promise.all([fetchAiWorkflows(), fetchAiHistory()]);
+    const [workflowResponse, historyResponse] = await Promise.all([
+      fetchAiWorkflows(),
+      clientId ? fetchAiHistory(clientId) : Promise.resolve({ requests: [] }),
+    ]);
     setWorkflows(workflowResponse.workflows);
     setHistory(historyResponse.requests);
     setSelected((current) => {
@@ -54,8 +66,12 @@ export function AiWorkspacePage() {
     const timeout = window.setTimeout(async () => {
       setIsLoading(true);
       setError("");
+      setSelected(null);
       try {
-        const [workflowResponse, historyResponse] = await Promise.all([fetchAiWorkflows(), fetchAiHistory()]);
+        const [workflowResponse, historyResponse] = await Promise.all([
+          fetchAiWorkflows(),
+          clientId ? fetchAiHistory(clientId) : Promise.resolve({ requests: [] }),
+        ]);
         if (!active) return;
         setWorkflows(workflowResponse.workflows);
         setHistory(historyResponse.requests);
@@ -67,7 +83,7 @@ export function AiWorkspacePage() {
       }
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, []);
+  }, [clientId]);
 
   const visibleHistory = useMemo(() => {
     if (filter === "all") return history;
@@ -178,7 +194,7 @@ export function AiWorkspacePage() {
               {selected.status === "failed" ? (
                 <EmptyState description="Generation failed. Review the server provider configuration and try again." icon={ShieldAlert} title="No usable output" />
               ) : (
-                <pre className={`ai-draft ai-draft--${selected.reviewStatus}`}>{selected.outputText}</pre>
+                <pre className={`ai-draft ai-draft--${selected.reviewStatus}`}>{draftText(selected)}</pre>
               )}
 
               {canReview && selected.status === "completed" && selected.reviewStatus === "pending" ? (

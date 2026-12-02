@@ -1,6 +1,6 @@
 import { API_BASE_URL, apiRequest, getAuthHeaders } from "../../lib/apiClient.js";
 
-export const fetchReports = () => apiRequest("/reports");
+export const fetchReports = (clientId = "") => apiRequest(`/reports${clientId ? `?clientId=${encodeURIComponent(clientId)}` : ""}`);
 export const fetchReport = (id) => apiRequest(`/reports/${id}`);
 export const createReport = (body) => apiRequest("/reports", { method: "POST", body: JSON.stringify(body) });
 export const generateReportPdf = (id) => apiRequest(`/reports/${id}/pdf`, { method: "POST" });

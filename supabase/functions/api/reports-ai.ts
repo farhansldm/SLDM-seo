@@ -77,6 +77,11 @@ export async function reportRoutes(
       if (!ids.length) return { status: 200, payload: { reports: [] } };
       q = q.in("clientId", ids);
     }
+    const cid = new URL(req.url).searchParams.get("clientId");
+    if (cid) {
+      await assertClient(db, user, cid);
+      q = q.eq("clientId", cid);
+    }
     if (user.role === "client") q = q.eq("status", "approved");
     const { data, error } = await q;
     if (error) throw error;
@@ -255,9 +260,13 @@ export async function aiRoutes(req: Request, path: string, db: SupabaseClient) {
     if (!(type in workflows))
       throw new HttpError(422, "Unsupported AI workflow");
     const clientId = requiredString(input.clientId, "clientId");
-    await assertClient(db, user, clientId);
-    if (input.websiteId) await assertWebsite(db, user, String(input.websiteId));
-    const outputText = `# ${workflows[type as keyof typeof workflows]}\n\n## Findings\nResearch prepared from the selected account data.\n\n## Recommended actions\n1. Validate the available evidence.\n2. Prioritize the highest-impact opportunity.\n3. Review this draft before client use.\n\n## Analyst context\n${String(input.instructions ?? "No additional instructions provided.")}`;
+    const client = await assertClient(db, user, clientId);
+    const website = input.websiteId ? await assertWebsite(db, user, String(input.websiteId)) : null;
+    const note = String(input.instructions ?? "").trim();
+    const analystContext = note
+      ? `\n\n## Analyst context\nClient: ${client.companyName}\nWebsite: ${website?.domain ?? "not selected"}\n${note}`
+      : "";
+    const outputText = `# ${workflows[type as keyof typeof workflows]}\n\n## Findings\nResearch prepared from the selected account data.\n\n## Recommended actions\n1. Validate the available evidence.\n2. Prioritize the highest-impact opportunity.\n3. Review this draft before client use.${analystContext}`;
     const record = {
       id: crypto.randomUUID(),
       userId: user.id,
