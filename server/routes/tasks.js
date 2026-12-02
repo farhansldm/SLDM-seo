@@ -33,7 +33,9 @@ const taskUpdateSchema = z.object({
 });
 const filtersSchema = z.object({ clientId: z.string().optional(), websiteId: z.string().optional(), assignedTo: z.string().optional(), status: z.enum(statuses).optional() });
 const commentSchema = z.object({ comment: z.string().trim().min(1).max(5000) });
-const attachmentSchema = z.object({ fileUrl: z.string().url().max(2000) });
+const attachmentSchema = z.object({
+  fileUrl: z.string().trim().url().max(2000).refine((value) => /^https?:\/\//i.test(value), "Attachment must be an http or https URL"),
+});
 
 function validationError(res, error) {
   if (error instanceof z.ZodError) return res.status(422).json({ error: "Invalid request", issues: error.issues });

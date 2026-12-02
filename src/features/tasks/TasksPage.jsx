@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Bell, Columns3, List, MessageSquare, Paperclip, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
+import { formatDateTime } from "../../lib/formatDate.js";
+
 import { Alert, Badge, Button, ContextSummary, Dialog, Drawer, EmptyState, ErrorState, Input, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
 import { fetchTeamMembers } from "../clients/clientApi.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
@@ -27,7 +29,7 @@ const statuses = ["todo", "in_progress", "blocked", "done", "cancelled"];
 const boardColumns = ["todo", "in_progress", "blocked", "done"];
 
 function formatDate(value) {
-  return value ? new Date(value).toLocaleString() : "No deadline";
+  return formatDateTime(value, "No deadline");
 }
 
 function dueLabel(value) {
@@ -196,6 +198,9 @@ export function TasksPage() {
 
   async function addAttachment() {
     await run(async () => {
+      let url;
+      try { url = new URL(fileUrl); } catch { throw new Error("Attachment must be an http or https URL"); }
+      if (!["http:", "https:"].includes(url.protocol)) throw new Error("Attachment must be an http or https URL");
       await addTaskAttachment(selected.id, fileUrl);
       setFileUrl("");
       await openTask(selected.id);

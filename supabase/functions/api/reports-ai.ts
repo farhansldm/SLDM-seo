@@ -23,6 +23,97 @@ async function reportAccess(db: SupabaseClient, user: any, id: string) {
     throw new HttpError(404, "Report not found or access denied");
   return data;
 }
+function reportDate(value: unknown) {
+  const match = String(value ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value ?? "");
+}
+
+async function buildReportSnapshot(db: SupabaseClient, clientId: string, periodEnd: string) {
+  const { data: websites, error: websiteError } = await db.from("Website").select("id, domain, seoScore").eq("clientId", clientId);
+  if (websiteError) throw websiteError;
+  const scores = (websites ?? []).map((website) => website.seoScore).filter((score) => score != null);
+  const averageScore = scores.length ? Math.round(scores.reduce((total, score) => total + Number(score), 0) / scores.length) : null;
+  const websiteIds = (websites ?? []).map((website) => website.id);
+  const keywords = websiteIds.length
+    ? await db.from("Keyword").select("id").in("websiteId", websiteIds)
+    : { data: [], error: null };
+  if (keywords.error) throw keywords.error;
+  const keywordIds = (keywords.data ?? []).map((keyword) => keyword.id);
+  const rankings = keywordIds.length
+    ? await db.from("KeywordRanking").select("keywordId, rankPosition, recordedAt").in("keywordId", keywordIds)
+    : { data: [], error: null };
+  if (rankings.error) throw rankings.error;
+  const byKeyword = new Map<string, { rankPosition: number; recordedAt: string }[]>();
+  for (const ranking of rankings.data ?? []) {
+    if (ranking.rankPosition == null) continue;
+    const rows = byKeyword.get(ranking.keywordId) ?? [];
+    rows.push(ranking);
+    byKeyword.set(ranking.keywordId, rows);
+  }
+  let improved = 0;
+  let declined = 0;
+  for (const rows of byKeyword.values()) {
+    rows.sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
+    const latest = rows.at(-1)?.rankPosition;
+    const previous = rows.at(-2)?.rankPosition;
+    if (latest == null || previous == null || latest === previous) continue;
+    if (latest < previous) improved += 1;
+    else declined += 1;
+  }
+  const { data: tasks, error: taskError } = await db.from("Task").select("title, status, priority, createdAt").eq("clientId", clientId);
+  if (taskError) throw taskError;
+  const end = new Date(periodEnd);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(periodEnd))) end.setUTCHours(23, 59, 59, 999);
+  const inPeriod = (tasks ?? []).filter((task) => new Date(task.createdAt).getTime() <= end.getTime());
+  const completed = inPeriod.filter((task) => task.status === "done");
+  const open = inPeriod.filter((task) => !["done", "cancelled"].includes(task.status));
+  const recommendations = open.filter((task) => ["urgent", "high"].includes(task.priority)).map((task) => `Priority task: ${task.title}`);
+  return {
+    performance: { organicTraffic: 0, clicks: 0, impressions: 0, trend: [] },
+    keywords: { improved, declined, tracked: keywordIds.length },
+    technicalHealth: { averageScore, openIssues: 0, highlights: [] },
+    tasks: {
+      completed: completed.length,
+      open: open.length,
+      completedTitles: completed.slice(0, 12).map((task) => task.title),
+    },
+    backlinks: { newLinks: 0 },
+    recommendations,
+  };
+}
+
+function reportSummary(clientName: string, snapshot: any) {
+  const health = snapshot.technicalHealth.averageScore == null ? "not audited yet" : String(snapshot.technicalHealth.averageScore);
+  return `${clientName} has an SEO health score of ${health}. ${snapshot.keywords.improved} tracked keywords improved and ${snapshot.tasks.completed} tasks are complete.`;
+}
+
+function reportDocument(report: any) {
+  const data = report.reportData ?? emptyReportData;
+  const health = data.technicalHealth?.averageScore;
+  const lines = [
+    report.title ?? "SEO performance report",
+    `Client: ${report.client?.companyName ?? "Client"}`,
+    `Period: ${reportDate(report.periodStart)} - ${reportDate(report.periodEnd)}`,
+    "",
+    report.summary ?? "",
+    "",
+    `SEO health: ${health == null ? "No audit yet" : health}`,
+    `Keywords improved: ${data.keywords?.improved ?? 0}`,
+    `Keywords declined: ${data.keywords?.declined ?? 0}`,
+    `Completed tasks: ${data.tasks?.completed ?? 0}`,
+    `Open tasks: ${data.tasks?.open ?? 0}`,
+  ];
+  if (data.tasks?.completedTitles?.length) {
+    lines.push("", "Completed work");
+    data.tasks.completedTitles.forEach((title: string) => lines.push(`- ${title}`));
+  }
+  if (data.recommendations?.length) {
+    lines.push("", "Recommendations");
+    data.recommendations.forEach((item: string) => lines.push(`- ${item}`));
+  }
+  return lines.join("\n");
+}
+
 const emptyReportData = {
   performance: { organicTraffic: 0, clicks: 0, trend: [] },
   keywords: { improved: 0 },
@@ -100,14 +191,15 @@ export async function reportRoutes(
       clientId = requiredString(input.clientId, "clientId");
     const client = await assertClient(db, user, clientId),
       now = new Date().toISOString();
+    const reportData = await buildReportSnapshot(db, clientId, String(input.periodEnd ?? now));
     const record = {
       id: crypto.randomUUID(),
       clientId,
       title: input.title ?? `${client.companyName} SEO report`,
-      summary: input.summary ?? "SEO performance report",
+      summary: input.summary ?? reportSummary(client.companyName, reportData),
       periodStart: input.periodStart,
       periodEnd: input.periodEnd,
-      reportData: emptyReportData,
+      reportData,
       status: "draft",
       generatedBy: user.id,
       updatedAt: now,
@@ -160,7 +252,8 @@ export async function reportRoutes(
       };
     }
     if (req.method === "GET" && m[2] === "download") {
-      const text = `SEO Report\n${r.title ?? "SEO Report"}\n\n${r.summary ?? ""}\n`;
+      const hydrated = await hydrateReport(db, r);
+      const text = reportDocument(hydrated);
       return {
         status: 200,
         payload: text,

@@ -7,6 +7,7 @@ import { Alert, Badge, Button, EmptyState, ErrorState, KpiCard, PageHeader, Pane
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { fetchSeoDashboard } from "../seo-dashboard/seoDashboardApi.js";
 import { fetchAlerts, fetchTasks } from "../tasks/taskApi.js";
+import { formatDate, formatDateTime } from "../../lib/formatDate.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 
 function dueLabel(value) {
@@ -20,7 +21,7 @@ function dueLabel(value) {
 
 function formatFreshness(value) {
   if (!value) return "No measurements yet";
-  return `Updated ${new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  return `Updated ${formatDateTime(value)}`;
 }
 
 function movementSummary(movement) {
@@ -64,7 +65,7 @@ export function DashboardPage() {
   const openTasks = tasks.filter((task) => !["done", "cancelled"].includes(task.status));
   const overdue = openTasks.filter((task) => task.deadline && new Date(task.deadline) < new Date());
   const dueTasks = [...openTasks].sort((a, b) => (a.deadline ? new Date(a.deadline) : Infinity) - (b.deadline ? new Date(b.deadline) : Infinity)).slice(0, 6);
-  const clientRisks = [...workspace.clients].sort((a, b) => a.healthScore - b.healthScore).slice(0, 5);
+  const clientRisks = [...workspace.clients].sort((a, b) => (a.healthScore ?? 101) - (b.healthScore ?? 101)).slice(0, 5);
   const recentActivity = useMemo(() => workspace.clients.flatMap((client) => (client.notes ?? []).map((note) => ({ id: note.id, client: client.companyName, text: note.note, date: note.createdAt }))).sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5), [workspace.clients]);
   const visibility = movementSummary(siteData?.kpis?.rankingMovement);
 
@@ -94,7 +95,7 @@ export function DashboardPage() {
 
     <section className="dashboard-grid dashboard-grid--secondary">
       <Panel actions={<Link className="panel-link" to="/clients">Manage clients <ArrowRight size={14} /></Link>} description="Lowest health scores appear first" title="Client health">
-        {workspaceLoading ? <Skeleton lines={5} /> : clientRisks.length ? <div className="client-health-list">{clientRisks.map((client) => <Link key={client.id} onClick={() => workspace.setClientId(client.id)} to="/clients"><span className="health-score">{client.healthScore}</span><span><strong>{client.companyName}</strong><small>{client.websites?.length ?? 0} websites · {client.assignments?.length ?? 0} team members</small></span><Badge tone={client.status === "active" ? "success" : client.status === "paused" ? "warning" : "danger"}>{client.status}</Badge></Link>)}</div> : <EmptyState description="Create the first client workspace to start delivery." icon={Users} title="No clients yet" />}
+        {workspaceLoading ? <Skeleton lines={5} /> : clientRisks.length ? <div className="client-health-list">{clientRisks.map((client) => <Link key={client.id} onClick={() => workspace.setClientId(client.id)} to="/clients"><span className="health-score">{client.healthScore ?? "—"}</span><span><strong>{client.companyName}</strong><small>{client.websites?.length ?? 0} websites · {client.assignments?.length ?? 0} team members</small></span><Badge tone={client.status === "active" ? "success" : client.status === "paused" ? "warning" : "danger"}>{client.status}</Badge></Link>)}</div> : <EmptyState description="Create the first client workspace to start delivery." icon={Users} title="No clients yet" />}
       </Panel>
 
       <Panel actions={<Link className="panel-link" to="/tasks">Open alerts <ArrowRight size={14} /></Link>} description={`${alerts.length} open alert${alerts.length === 1 ? "" : "s"}`} title="Alerts">
@@ -102,7 +103,7 @@ export function DashboardPage() {
       </Panel>
 
       <Panel description="Latest internal client notes" title="Recent activity">
-        {workspaceLoading ? <Skeleton lines={4} /> : recentActivity.length ? <div className="dashboard-activity-list">{recentActivity.map((item) => <div key={item.id}><span /><p><strong>{item.client}</strong> {item.text}<small>{new Date(item.date).toLocaleDateString()}</small></p></div>)}</div> : <EmptyState description="Internal client notes will appear here. They stay inside the agency." icon={ClipboardList} title="No recent activity" />}
+        {workspaceLoading ? <Skeleton lines={4} /> : recentActivity.length ? <div className="dashboard-activity-list">{recentActivity.map((item) => <div key={item.id}><span /><p><strong>{item.client}</strong> {item.text}<small>{formatDate(item.date)}</small></p></div>)}</div> : <EmptyState description="Internal client notes will appear here. They stay inside the agency." icon={ClipboardList} title="No recent activity" />}
       </Panel>
     </section>
 

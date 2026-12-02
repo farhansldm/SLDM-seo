@@ -8,6 +8,20 @@ import {
 import { activity, assertClient, assertWebsite } from "./_shared/data.ts";
 import { body, HttpError, requiredString } from "./_shared/http.ts";
 
+function httpAttachmentUrl(value: unknown) {
+  const text = requiredString(value, "fileUrl", 1, 2000);
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new HttpError(422, "Attachment must be an http or https URL");
+  }
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new HttpError(422, "Attachment must be an http or https URL");
+  }
+  return text;
+}
+
 async function visibleClientIds(user: AppUser, db: SupabaseClient) {
   const ids = clientsFor(user);
   if (ids !== null) return ids;
@@ -254,7 +268,7 @@ export async function taskRoutes(
                 id: crypto.randomUUID(),
                 taskId: tm[1],
                 uploadedBy: user.id,
-                fileUrl: requiredString(input.fileUrl, "fileUrl"),
+                fileUrl: httpAttachmentUrl(input.fileUrl),
               };
       const { data, error } = await db
         .from(table)

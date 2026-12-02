@@ -3,6 +3,7 @@ import { CheckCircle2, Download, FilePlus2, FileText, RefreshCw } from "lucide-r
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { Alert, Badge, Button, ContextSummary, Dialog, EmptyState, ErrorState, Input, PageHeader, Panel, Skeleton, StatusIndicator, Toolbar, useToast } from "../../components/ui/index.js";
+import { formatDate, formatDateTime } from "../../lib/formatDate.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { approveReport, createReport, downloadReportPdf, fetchReport, fetchReports, generateReportPdf } from "./reportApi.js";
@@ -125,7 +126,7 @@ export function ReportsPage() {
                     <strong>{report.title}</strong>
                     <span>{report.client.companyName}</span>
                     <Badge tone={statusTone(report.status)}>{statusLabel(report.status)}</Badge>
-                    <small>{new Date(report.createdAt).toLocaleDateString()}</small>
+                    <small>{formatDate(report.createdAt)}</small>
                   </button>
                 ))}
               </div>
@@ -144,7 +145,7 @@ export function ReportsPage() {
           {isLoading && !selected ? <Panel><Skeleton lines={8} /></Panel> : selected ? (
             <Panel
               actions={<StatusIndicator label={statusLabel(selected.status)} status={statusTone(selected.status)} />}
-              description={`${selected.client.companyName} · ${new Date(selected.periodStart).toLocaleDateString()} – ${new Date(selected.periodEnd).toLocaleDateString()}`}
+              description={`${selected.client.companyName} · ${formatDate(selected.periodStart)} – ${formatDate(selected.periodEnd)}`}
               title={selected.title}
             >
               <Alert tone={selected.status === "approved" ? "success" : "warning"} title={selected.status === "approved" ? "Visible to the client" : "Internal draft"}>
@@ -159,7 +160,7 @@ export function ReportsPage() {
                 <article><span>Organic traffic</span><strong>{number(data.performance.organicTraffic)}</strong></article>
                 <article><span>Clicks</span><strong>{number(data.performance.clicks)}</strong></article>
                 <article><span>Keywords improved</span><strong>{number(data.keywords.improved)}</strong></article>
-                <article><span>SEO health</span><strong>{data.technicalHealth.averageScore}</strong></article>
+                <article><span>SEO health</span><strong>{data.technicalHealth.averageScore == null ? "No audit yet" : data.technicalHealth.averageScore}</strong></article>
                 <article><span>Completed tasks</span><strong>{data.tasks.completed}</strong></article>
                 <article><span>New backlinks</span><strong>{data.backlinks.newLinks}</strong></article>
               </div>
@@ -178,22 +179,28 @@ export function ReportsPage() {
                 </ResponsiveContainer>
               </div>
 
-              <div className="report-columns">
-                <section>
-                  <h3>Completed work</h3>
-                  {data.tasks.completedTitles.map((title) => <p key={title}><CheckCircle2 size={15} />{title}</p>)}
-                </section>
-                <section>
-                  <h3>Recommendations</h3>
-                  {data.recommendations.map((item) => <p key={item}>{item}</p>)}
-                </section>
-              </div>
+              {data.tasks.completedTitles?.length || data.recommendations?.length ? (
+                <div className="report-columns">
+                  {data.tasks.completedTitles?.length ? (
+                    <section>
+                      <h3>Completed work</h3>
+                      {data.tasks.completedTitles.map((title) => <p key={title}><CheckCircle2 size={15} />{title}</p>)}
+                    </section>
+                  ) : null}
+                  {data.recommendations?.length ? (
+                    <section>
+                      <h3>Recommendations</h3>
+                      {data.recommendations.map((item) => <p key={item}>{item}</p>)}
+                    </section>
+                  ) : null}
+                </div>
+              ) : null}
 
               <section className="report-approval-timeline">
                 <h3>Approval history</h3>
                 <ol>
-                  <li><strong>Draft created</strong><span>{new Date(selected.createdAt).toLocaleString()}</span></li>
-                  {selected.approvedAt ? <li><strong>Approved for client</strong><span>{new Date(selected.approvedAt).toLocaleString()}</span></li> : <li><strong>Awaiting approval</strong><span>Not published yet</span></li>}
+                  <li><strong>Draft created</strong><span>{formatDateTime(selected.createdAt)}</span></li>
+                  {selected.approvedAt ? <li><strong>Approved for client</strong><span>{formatDateTime(selected.approvedAt)}</span></li> : <li><strong>Awaiting approval</strong><span>Not published yet</span></li>}
                   {selected.pdfUrl ? <li><strong>PDF ready</strong><span>Download available</span></li> : <li><strong>PDF pending</strong><span>Generate after review</span></li>}
                 </ol>
               </section>

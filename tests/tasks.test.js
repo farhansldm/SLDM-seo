@@ -149,9 +149,11 @@ describe("task workflow routes", () => {
 
     const comment = await request(setup.app).post(`/api/v1/tasks/${taskId}/comments`).set("Authorization", "Bearer employee-auth").send({ comment: "Canonical updated on staging." });
     const attachment = await request(setup.app).post(`/api/v1/tasks/${taskId}/attachments`).set("Authorization", "Bearer employee-auth").send({ fileUrl: "https://files.test/canonical-proof.png" });
+    const plainText = await request(setup.app).post(`/api/v1/tasks/${taskId}/attachments`).set("Authorization", "Bearer employee-auth").send({ fileUrl: "testing" });
 
     expect(comment.status).toBe(201);
     expect(comment.body.comment).toMatchObject({ isInternal: true, authorId: "employee-1" });
+    expect(plainText.status).toBe(422);
     expect(attachment.status).toBe(201);
     expect(attachment.body.attachment.fileUrl).toContain("canonical-proof.png");
   });

@@ -3,6 +3,7 @@ import { ArrowDownRight, ArrowUpRight, Download, Minus, Pencil, Play, RefreshCw,
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { Alert, Badge, Button, ContextSummary, DataTable, Dialog, EmptyState, ErrorState, Input, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
+import { formatDate } from "../../lib/formatDate.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { createKeyword, createKeywordGroup, deleteKeyword, exportKeywords, fetchKeywordDashboard, generateRankings, importKeywords, researchKeywords, updateKeyword } from "./keywordApi.js";
 
@@ -35,7 +36,7 @@ function chartRowsFor(keyword, days) {
   return (keyword?.rankings ?? [])
     .filter((ranking) => days === "all" || new Date(ranking.recordedAt).getTime() >= cutoff)
     .map((ranking) => ({
-      date: new Date(ranking.recordedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      date: formatDate(ranking.recordedAt),
       position: ranking.rankPosition,
     }));
 }

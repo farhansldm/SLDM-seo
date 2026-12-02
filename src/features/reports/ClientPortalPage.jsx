@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Download, FileText, Target } from "lucide-react";
 
 import { Alert, Badge, Button, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Skeleton } from "../../components/ui/index.js";
+import { formatDate } from "../../lib/formatDate.js";
 import { downloadReportPdf, fetchPortalDashboard } from "./reportApi.js";
 
 export function ClientPortalPage() {
@@ -93,7 +94,7 @@ export function ClientPortalPage() {
               <article key={report.id}>
                 <div>
                   <strong>{report.title}</strong>
-                  <span>{new Date(report.approvedAt).toLocaleDateString()}</span>
+                  <span>{formatDate(report.approvedAt)}</span>
                 </div>
                 <Badge tone="success">Approved</Badge>
                 <Button icon={Download} onClick={() => downloadReportPdf(report.id, report.title)} size="sm" variant="secondary">Download</Button>

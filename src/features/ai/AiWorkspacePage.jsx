@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Clock3, RefreshCw, Send, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
 
 import { Alert, Badge, Button, ContextSummary, EmptyState, ErrorState, PageHeader, Panel, Select, Skeleton, StatusIndicator, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
+import { formatDateTime } from "../../lib/formatDate.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { fetchAiHistory, fetchAiWorkflows, generateAiResearch, reviewAiResearch } from "./aiApi.js";
@@ -164,7 +165,7 @@ export function AiWorkspacePage() {
                   <strong>{workflows.find((workflow) => workflow.type === item.requestType)?.label ?? item.requestType}</strong>
                   <span>{item.client?.companyName}</span>
                   <Badge tone={reviewTone(item.status === "failed" ? "rejected" : item.reviewStatus)}>{meta.label}</Badge>
-                  <small>{new Date(item.createdAt).toLocaleString()}</small>
+                  <small>{formatDateTime(item.createdAt)}</small>
                 </button>
               );
             }) : <EmptyState description="Generated research drafts will appear here for review." icon={Clock3} title="No research history" />}

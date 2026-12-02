@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { Alert, Badge, Button, ContextSummary, DataTable, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Toolbar } from "../../components/ui/index.js";
+import { formatDate, formatDateTime } from "../../lib/formatDate.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { fetchSeoDashboard } from "./seoDashboardApi.js";
 
@@ -14,8 +15,8 @@ const viewTabs = [
   { value: "backlinks", label: "Backlinks" },
 ];
 
-function formatDate(value) {
-  return value ? new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not synced";
+function formatStamp(value) {
+  return formatDateTime(value, "Not synced");
 }
 
 function percent(value) {
@@ -23,7 +24,7 @@ function percent(value) {
 }
 
 function shortDate(value) {
-  return value ? new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+  return formatDate(value);
 }
 
 function ChartTooltip({ active, payload, label }) {
@@ -131,7 +132,7 @@ export function SeoDashboardPage() {
     { key: "anchorText", label: "Anchor", render: (row) => row.anchorText || "—" },
     { key: "domainAuthority", label: "DA", render: (row) => row.domainAuthority ?? "—" },
     { key: "isDofollow", label: "Type", render: (row) => <Badge tone={row.isDofollow ? "success" : "neutral"}>{row.isDofollow ? "Dofollow" : "Nofollow"}</Badge> },
-    { key: "discoveredAt", label: "Found", render: (row) => row.discoveredAt ? new Date(row.discoveredAt).toLocaleDateString() : "—" },
+    { key: "discoveredAt", label: "Found", render: (row) => formatDate(row.discoveredAt, "—") },
   ];
 
   return (
@@ -166,7 +167,7 @@ export function SeoDashboardPage() {
             <strong>{dashboard.website.domain}</strong>
             <span>{dashboard.client.companyName}</span>
             <StatusIndicator label={dashboard.freshness.mode === "live" ? "Live data" : "Demo data"} status={dashboard.freshness.mode === "live" ? "success" : "warning"} />
-            <span>Updated {formatDate(dashboard.freshness.lastUpdatedAt)}</span>
+            <span>Updated {formatStamp(dashboard.freshness.lastUpdatedAt)}</span>
             <Badge tone={dashboard.audience === "client" ? "info" : "neutral"}>{dashboard.audience === "client" ? "Client-safe view" : "Internal view"}</Badge>
           </section>
 

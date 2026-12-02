@@ -105,19 +105,17 @@ async function hydrateClient(
     ...item,
     user: users.get(item.userId),
   }));
-  const activeWebsites = (websitesResult.data ?? []).filter(
-    (website) => website.status === "active",
-  ).length;
   const result: Record<string, unknown> = {
     ...client,
     contacts: contactsResult.data ?? [],
     notes: notesResult.data ?? [],
     assignments: enrichedAssignments,
     websites: websitesResult.data ?? [],
-    healthScore: Math.min(
-      100,
-      55 + activeWebsites * 15 + assignments.length * 10,
-    ),
+    healthScore: (() => {
+      const scores = (websitesResult.data ?? []).map((website) => website.seoScore).filter((score) => score != null);
+      if (!scores.length) return null;
+      return Math.round(scores.reduce((total, score) => total + Number(score), 0) / scores.length);
+    })(),
   };
   if (role === "client") {
     delete result.retainerAmount;

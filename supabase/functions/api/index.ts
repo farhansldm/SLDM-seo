@@ -21,40 +21,42 @@ function createTextPdf(text: string) {
       .replaceAll("\\", "\\\\")
       .replaceAll("(", "\\(")
       .replaceAll(")", "\\)");
-  const lines = text
-    .split(/\r?\n/)
-    .flatMap((line) => {
-      if (!line) return [""];
-      const wrapped = line.match(/.{1,82}(?:\s|$)/g);
-      return wrapped?.map((part) => part.trim()) ?? [line];
-    })
-    .slice(0, 40);
-  const commands = ["BT", "/F1 11 Tf", "48 744 Td", "16 TL"];
-  lines.forEach((line, index) =>
-    commands.push(`${index ? "T* " : ""}(${escapePdf(line)}) Tj`),
-  );
-  commands.push("ET");
-  const stream = commands.join("\n");
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    `<< /Length ${new TextEncoder().encode(stream).length} >>\nstream\n${stream}\nendstream`,
-  ];
+  const lines = text.split(/\r?\n/).flatMap((line) => {
+    if (!line) return [""];
+    const wrapped = line.match(/.{1,90}(?:\s|$)/g);
+    return wrapped?.map((part) => part.trim()) ?? [line];
+  });
+  const pageSize = 46;
+  const chunks: string[][] = [];
+  for (let index = 0; index < Math.max(lines.length, 1); index += pageSize) {
+    chunks.push(lines.slice(index, index + pageSize));
+  }
+  const fontId = 3;
+  const objects = new Map<number, string>();
+  const pageIds = chunks.map((_, index) => 4 + index * 2);
+  const contentIds = chunks.map((_, index) => 5 + index * 2);
+  objects.set(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  objects.set(2, `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${chunks.length} >>`);
+  objects.set(fontId, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  chunks.forEach((chunk, index) => {
+    const commands = ["BT", "/F1 11 Tf", "48 760 Td", "14 TL"];
+    chunk.forEach((line, lineIndex) => commands.push(`${lineIndex ? "T* " : ""}(${escapePdf(line)}) Tj`));
+    commands.push("ET");
+    const stream = commands.join("\n");
+    objects.set(pageIds[index], `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentIds[index]} 0 R >>`);
+    objects.set(contentIds[index], `<< /Length ${new TextEncoder().encode(stream).length} >>\nstream\n${stream}\nendstream`);
+  });
+  const size = Math.max(...objects.keys()) + 1;
   let pdf = "%PDF-1.4\n";
   const offsets = [0];
-  objects.forEach((object, index) => {
+  for (let id = 1; id < size; id += 1) {
     offsets.push(new TextEncoder().encode(pdf).length);
-    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
-  });
+    pdf += `${id} 0 obj\n${objects.get(id)}\nendobj\n`;
+  }
   const xrefOffset = new TextEncoder().encode(pdf).length;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  pdf += offsets
-    .slice(1)
-    .map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`)
-    .join("");
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  pdf += `xref\n0 ${size}\n0000000000 65535 f \n`;
+  pdf += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  pdf += `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
   return new TextEncoder().encode(pdf);
 }
 

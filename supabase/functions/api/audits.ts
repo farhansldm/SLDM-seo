@@ -39,7 +39,7 @@ async function run(db: SupabaseClient, id: string) {
 }
 
 function summarize(crawlRun: Awaited<ReturnType<typeof run>>) {
-  const openChecks = crawlRun.checks.filter((check) => check.status !== "resolved");
+  const openChecks = crawlRun.checks.filter((check) => check.status === "open");
   const checks = {
     total: openChecks.length,
     critical: openChecks.filter((check) => check.severity === "critical").length,
@@ -133,6 +133,7 @@ export async function auditRoutes(
         const canonicalUrl = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']*)["']/i)?.[1] ?? null;
         const noindex = /<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(html);
         const urlId = crypto.randomUUID();
+        const loadTimeMs = Math.round(performance.now() - startedAt);
         const { error: urlError } = await db.from("CrawledUrl").insert({
           id: urlId,
           crawlRunId: id,
@@ -145,17 +146,28 @@ export async function auditRoutes(
           canonicalUrl,
           isIndexable: response.ok && !noindex,
           wordCount: html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/gi, " ").trim().split(/\s+/).filter(Boolean).length,
-          loadTimeMs: Math.round(performance.now() - startedAt),
+          loadTimeMs,
           depth: 0,
         });
         if (urlError) throw urlError;
-        const checks = [
-          !response.ok && { checkType: "http_status", severity: "critical", description: `Homepage returned HTTP ${response.status}`, recommendation: "Restore a successful 2xx response." },
-          !title && { checkType: "missing_title", severity: "high", description: "Homepage title is missing", recommendation: "Add a unique, descriptive title element." },
-          !metaDescription && { checkType: "missing_meta_description", severity: "medium", description: "Meta description is missing", recommendation: "Add a concise description aligned to search intent." },
-          !h1 && { checkType: "missing_h1", severity: "medium", description: "Homepage H1 is missing", recommendation: "Add one clear primary heading." },
-          noindex && { checkType: "noindex", severity: "critical", description: "Homepage is marked noindex", recommendation: "Remove noindex if this page should appear in search." },
-        ].filter(Boolean).map((check) => ({ id: crypto.randomUUID(), crawlRunId: id, crawledUrlId: urlId, status: "open", ...check }));
+        const observed = [
+          { checkType: "http_status", pass: response.ok, severity: "critical", description: `Homepage returned HTTP ${response.status}`, recommendation: "Restore a successful 2xx response." },
+          { checkType: "title", pass: Boolean(title), severity: "high", description: title ? `Title: ${title}` : "Homepage title is missing", recommendation: "Add a unique, descriptive title element." },
+          { checkType: "meta_description", pass: Boolean(metaDescription), severity: "medium", description: metaDescription ? `Meta description: ${metaDescription}` : "Meta description is missing", recommendation: "Add a concise description aligned to search intent." },
+          { checkType: "h1", pass: Boolean(h1), severity: "medium", description: h1 ? `H1: ${h1}` : "Homepage H1 is missing", recommendation: "Add one clear primary heading." },
+          { checkType: "load_time", pass: true, severity: "low", description: `Homepage loaded in ${loadTimeMs} ms`, recommendation: "Keep the page responsive for searchers." },
+          { checkType: "noindex", pass: !noindex, severity: "critical", description: noindex ? "Homepage is marked noindex" : "Homepage is indexable", recommendation: "Remove noindex if this page should appear in search." },
+        ];
+        const checks = observed.map((check) => ({
+          id: crypto.randomUUID(),
+          crawlRunId: id,
+          crawledUrlId: urlId,
+          status: check.pass ? "pass" : "open",
+          checkType: check.checkType,
+          severity: check.pass ? "info" : check.severity,
+          description: check.description,
+          recommendation: check.pass ? "Checked during the crawl." : check.recommendation,
+        }));
         if (checks.length) {
           const { error: checkError } = await db.from("TechnicalCheck").insert(checks);
           if (checkError) throw checkError;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ClipboardPlus, Play, RefreshCw, ShieldCheck } from "lucide-react";
 
 import { Alert, Badge, Button, ContextSummary, DataTable, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Toolbar, useToast } from "../../components/ui/index.js";
+import { countLabel, formatDateTime } from "../../lib/formatDate.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { createTaskFromCheck, fetchAuditRun, fetchAuditRuns, runTechnicalAudit, setAuditCheckResolution } from "./auditApi.js";
 
@@ -10,7 +11,7 @@ function flattenChecks(run) {
 }
 
 function formatDate(value) {
-  return value ? new Date(value).toLocaleString() : "Not available";
+  return formatDateTime(value, "Not available");
 }
 
 function statusTone(status) {
@@ -103,6 +104,7 @@ export function TechnicalAuditPage() {
 
   async function setResolution(checkId, resolved) {
     await setAuditCheckResolution({ checkId, resolved });
+    if (resolved) setRepairStatus("all");
     const crawlRunId = selected?.run?.id ?? selected?.crawlRun?.id;
     if (crawlRunId) await openRun(crawlRunId);
     notify(resolved ? "Issue marked resolved" : "Issue reopened", "success");
@@ -166,7 +168,7 @@ export function TechnicalAuditPage() {
         <section className="audit-run-meta">
           <StatusIndicator label={activeRun.status} status={statusTone(activeRun.status)} />
           <Badge tone={activeRun.source === "live" ? "success" : "warning"}>{activeRun.source === "live" ? "Live crawl" : "Demo crawl"}</Badge>
-          <span>{activeRun.totalUrls ?? 0} pages</span>
+          <span>{countLabel(activeRun.totalUrls ?? 0, "page")}</span>
           <span>{formatDate(activeRun.completedAt ?? activeRun.startedAt)}</span>
         </section>
       ) : null}
@@ -186,6 +188,18 @@ export function TechnicalAuditPage() {
         </section>
       ) : null}
 
+      {activeRun?.crawledUrls?.length ? (
+        <Panel description="These are the signals read from the crawled pages, including checks that passed." title="Signals read">
+          <div className="record-list">
+            {activeRun.crawledUrls.map((url) => (
+              <div key={url.id ?? url.url}>
+                <span><strong>{url.url}</strong><small>Status {url.statusCode ?? "not read"} · Title {url.title || "not found"} · Meta {url.metaDescription || "not found"} · H1 {url.h1 || "not found"} · Load {url.loadTimeMs != null ? `${url.loadTimeMs} ms` : "not measured"}</small></span>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      ) : null}
+
       <section className="audit-layout">
         <Panel className="audit-history" title="Crawl history">
           {isLoading && !runs.length ? <Skeleton lines={5} /> : !runs.length ? (
@@ -193,7 +207,7 @@ export function TechnicalAuditPage() {
           ) : runs.map((run) => (
             <button className={activeRun?.id === run.id ? "active" : ""} key={run.id} onClick={() => action(() => openRun(run.id))} type="button">
               <strong>{formatDate(run.completedAt)}</strong>
-              <span>{run.totalUrls} pages · {run.checks.total} issues · score {run.score ?? "pending"}</span>
+              <span>{countLabel(run.totalUrls ?? 0, "page")} · {countLabel(run.checks?.total ?? 0, "issue")} · score {run.score ?? "pending"}</span>
               <small>{run.source === "live" ? "Live" : "Demo"} · {run.status}</small>
             </button>
           ))}
@@ -221,7 +235,7 @@ export function TechnicalAuditPage() {
             </div>
           )}
           className="audit-issues"
-          description={`${visibleChecks.length} issue${visibleChecks.length === 1 ? "" : "s"} in this view`}
+          description={`${countLabel(visibleChecks.length, "issue")} in this view. Resolved issues stay listed when repair status is All statuses.`}
           title="Issues"
         >
           {isLoading && !selected ? <Skeleton lines={6} /> : error && !selected ? (

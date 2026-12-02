@@ -11,9 +11,9 @@ function assertClientAccess(user, client) {
 }
 
 function clientHealth(client) {
-  const activeWebsites = client.websites?.filter((website) => website.status === "active").length ?? 0;
-  const assignmentCount = client.assignments?.length ?? 0;
-  return Math.min(100, 55 + activeWebsites * 15 + assignmentCount * 10);
+  const scores = (client.websites ?? []).map((website) => website.seoScore).filter((score) => score != null);
+  if (!scores.length) return null;
+  return Math.round(scores.reduce((total, score) => total + score, 0) / scores.length);
 }
 
 function serializeClient(client, role) {
