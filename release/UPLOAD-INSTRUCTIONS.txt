@@ -1,0 +1,12 @@
+SLDM SEO testing release
+
+1. Open the document root for farhan.careerjumpstart.com.au in cPanel File Manager.
+2. Back up the currently deployed files.
+3. Upload sldm-seo-testing-2026-11-13-final.zip into that document root.
+4. Extract the ZIP there. index.html, .htaccess, assets/, favicon.svg, and
+   design-references/ must sit directly in the document root.
+5. Remove the ZIP from the public directory after extraction.
+6. Open /login in a private browser window and sign in with the test account.
+
+This package calls the hosted Supabase Edge API directly. It does not require a
+Node.js application or a PHP proxy on cPanel.

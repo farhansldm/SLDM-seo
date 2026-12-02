@@ -1,5 +1,237 @@
-import type { SupabaseClient } from "npm:@supabase/supabase-js@2";import{authenticate,requirePermission}from"./_shared/auth.ts";import{assertWebsite}from"./_shared/data.ts";import{body,HttpError}from"./_shared/http.ts";
-const read=["website:manage_all","website:manage_assigned","website:view_assigned","website:view_own_safe"],manage=["website:manage_all","website:manage_assigned"];
-async function run(db:SupabaseClient,id:string){const{data,error}=await db.from("CrawlRun").select("*").eq("id",id).maybeSingle();if(error)throw error;if(!data)throw new HttpError(404,"Audit not found");const{data:urls,error:ue}=await db.from("CrawledUrl").select("*").eq("crawlRunId",id);if(ue)throw ue;const{data:checks,error:ce}=await db.from("TechnicalCheck").select("*").eq("crawlRunId",id);if(ce)throw ce;return{...data,crawledUrls:urls??[],checks:checks??[]};}
-export async function auditRoutes(req:Request,path:string,db:SupabaseClient){if(!path.includes("audit")&&!path.startsWith("/technical-checks"))return null;const user=await authenticate(req,db);const wm=path.match(/^\/websites\/([^/]+)\/audits(?:\/run)?$/);if(wm){const w=await assertWebsite(db,user,wm[1]);if(req.method==="GET"){requirePermission(user,...read);const{data,error}=await db.from("CrawlRun").select("*").eq("websiteId",w.id).order("startedAt",{ascending:false});if(error)throw error;return{status:200,payload:{runs:data??[]}};}if(req.method==="POST"&&path.endsWith("/run")){requirePermission(user,...manage);const id=crypto.randomUUID(),now=new Date().toISOString(),record={id,agencyId:user.agencyId,clientId:w.clientId,websiteId:w.id,status:"completed",startedAt:now,completedAt:now,totalUrls:1,source:"edge",triggeredBy:user.id};const{error}=await db.from("CrawlRun").insert(record);if(error)throw error;const urlId=crypto.randomUUID();const{error:ue}=await db.from("CrawledUrl").insert({id:urlId,crawlRunId:id,websiteId:w.id,url:w.domain,statusCode:200,title:w.domain,isIndexable:true,depth:0});if(ue)throw ue;return{status:202,payload:{run:await run(db,id)}};}}
-  const rm=path.match(/^\/audits\/([^/]+)$/);if(req.method==="GET"&&rm){const r=await run(db,rm[1]);await assertWebsite(db,user,r.websiteId);requirePermission(user,...read);return{status:200,payload:{run:r}};}const cm=path.match(/^\/technical-checks\/([^/]+)\/(create-task|resolution)$/);if(cm){requirePermission(user,...manage);const{data:check,error}=await db.from("TechnicalCheck").select("*").eq("id",cm[1]).maybeSingle();if(error)throw error;if(!check)throw new HttpError(404,"Technical check not found");const r=await run(db,check.crawlRunId);const w=await assertWebsite(db,user,r.websiteId);if(req.method==="PATCH"&&cm[2]==="resolution"){const input=await body(req),resolved=Boolean(input.resolved);const{data,error:e}=await db.from("TechnicalCheck").update({status:resolved?"resolved":"open",resolvedAt:resolved?new Date().toISOString():null}).eq("id",check.id).select("*").single();if(e)throw e;return{status:200,payload:{check:data}};}if(req.method==="POST"&&cm[2]==="create-task"){const id=crypto.randomUUID();const{data,error:e}=await db.from("Task").insert({id,clientId:w.clientId,websiteId:w.id,createdBy:user.id,title:check.description??`Resolve ${check.checkType}`,category:"technical_seo",priority:check.severity,status:"todo"}).select("*").single();if(e)throw e;return{status:201,payload:{task:data}};}}return null;}
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { authenticate, requirePermission } from "./_shared/auth.ts";
+import { assertWebsite } from "./_shared/data.ts";
+import { body, HttpError } from "./_shared/http.ts";
+const read = [
+    "website:manage_all",
+    "website:manage_assigned",
+    "website:view_assigned",
+    "website:view_own_safe",
+  ],
+  manage = ["website:manage_all", "website:manage_assigned"];
+async function run(db: SupabaseClient, id: string) {
+  const { data, error } = await db
+    .from("CrawlRun")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new HttpError(404, "Audit not found");
+  const { data: urls, error: ue } = await db
+    .from("CrawledUrl")
+    .select("*")
+    .eq("crawlRunId", id);
+  if (ue) throw ue;
+  const { data: checks, error: ce } = await db
+    .from("TechnicalCheck")
+    .select("*")
+    .eq("crawlRunId", id);
+  if (ce) throw ce;
+  const allChecks = checks ?? [];
+  return {
+    ...data,
+    crawledUrls: (urls ?? []).map((url) => ({
+      ...url,
+      checks: allChecks.filter((check) => check.crawledUrlId === url.id),
+    })),
+    checks: allChecks,
+  };
+}
+
+function summarize(crawlRun: Awaited<ReturnType<typeof run>>) {
+  const openChecks = crawlRun.checks.filter((check) => check.status !== "resolved");
+  const checks = {
+    total: openChecks.length,
+    critical: openChecks.filter((check) => check.severity === "critical").length,
+    high: openChecks.filter((check) => check.severity === "high").length,
+    medium: openChecks.filter((check) => check.severity === "medium").length,
+    low: openChecks.filter((check) => check.severity === "low").length,
+  };
+  const penalty = checks.critical * 20 + checks.high * 10 + checks.medium * 4 + checks.low;
+  return { score: Math.max(0, 100 - penalty), checks };
+}
+
+function targetUrl(domain: string) {
+  const url = new URL(/^https?:\/\//i.test(domain) ? domain : `https://${domain}`);
+  const hostname = url.hostname.toLowerCase();
+  if (
+    hostname === "localhost" ||
+    hostname.endsWith(".local") ||
+    /^127\./.test(hostname) ||
+    /^10\./.test(hostname) ||
+    /^192\.168\./.test(hostname) ||
+    /^169\.254\./.test(hostname) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) ||
+    hostname === "::1"
+  ) throw new HttpError(422, "Private network websites cannot be audited");
+  return url;
+}
+
+function matchContent(html: string, pattern: RegExp) {
+  return html.match(pattern)?.[1]?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() ?? null;
+}
+export async function auditRoutes(
+  req: Request,
+  path: string,
+  db: SupabaseClient,
+) {
+  if (!path.includes("audit") && !path.startsWith("/technical-checks"))
+    return null;
+  const user = await authenticate(req, db);
+  const wm = path.match(/^\/websites\/([^/]+)\/audits(?:\/run)?$/);
+  if (wm) {
+    const w = await assertWebsite(db, user, wm[1]);
+    if (req.method === "GET") {
+      requirePermission(user, ...read);
+      const { data, error } = await db
+        .from("CrawlRun")
+        .select("*")
+        .eq("websiteId", w.id)
+        .order("startedAt", { ascending: false });
+      if (error) throw error;
+      const detailedRuns = await Promise.all((data ?? []).map((item) => run(db, item.id)));
+      return {
+        status: 200,
+        payload: {
+          runs: detailedRuns.map((item) => ({ ...item, ...summarize(item) })),
+        },
+      };
+    }
+    if (req.method === "POST" && path.endsWith("/run")) {
+      requirePermission(user, ...manage);
+      const id = crypto.randomUUID(),
+        now = new Date().toISOString(),
+        record = {
+          id,
+          agencyId: user.agencyId,
+          clientId: w.clientId,
+          websiteId: w.id,
+          status: "running",
+          startedAt: now,
+          totalUrls: 0,
+          source: "live",
+          triggeredBy: user.id,
+        };
+      const { error } = await db.from("CrawlRun").insert(record);
+      if (error) throw error;
+      try {
+        const url = targetUrl(w.domain);
+        const startedAt = performance.now();
+        const response = await fetch(url, {
+          redirect: "follow",
+          signal: AbortSignal.timeout(12_000),
+          headers: { "User-Agent": "SLDM-SEO-Audit/1.0" },
+        });
+        const contentLength = Number(response.headers.get("content-length") ?? 0);
+        if (contentLength > 2_000_000) throw new HttpError(422, "Website response is too large to audit safely");
+        const html = (await response.text()).slice(0, 2_000_000);
+        const title = matchContent(html, /<title[^>]*>([\s\S]*?)<\/title>/i);
+        const metaDescription = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i)?.[1]
+          ?? html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i)?.[1]
+          ?? null;
+        const h1 = matchContent(html, /<h1[^>]*>([\s\S]*?)<\/h1>/i);
+        const canonicalUrl = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']*)["']/i)?.[1] ?? null;
+        const noindex = /<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(html);
+        const urlId = crypto.randomUUID();
+        const { error: urlError } = await db.from("CrawledUrl").insert({
+          id: urlId,
+          crawlRunId: id,
+          websiteId: w.id,
+          url: response.url,
+          statusCode: response.status,
+          title,
+          metaDescription,
+          h1,
+          canonicalUrl,
+          isIndexable: response.ok && !noindex,
+          wordCount: html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/gi, " ").trim().split(/\s+/).filter(Boolean).length,
+          loadTimeMs: Math.round(performance.now() - startedAt),
+          depth: 0,
+        });
+        if (urlError) throw urlError;
+        const checks = [
+          !response.ok && { checkType: "http_status", severity: "critical", description: `Homepage returned HTTP ${response.status}`, recommendation: "Restore a successful 2xx response." },
+          !title && { checkType: "missing_title", severity: "high", description: "Homepage title is missing", recommendation: "Add a unique, descriptive title element." },
+          !metaDescription && { checkType: "missing_meta_description", severity: "medium", description: "Meta description is missing", recommendation: "Add a concise description aligned to search intent." },
+          !h1 && { checkType: "missing_h1", severity: "medium", description: "Homepage H1 is missing", recommendation: "Add one clear primary heading." },
+          noindex && { checkType: "noindex", severity: "critical", description: "Homepage is marked noindex", recommendation: "Remove noindex if this page should appear in search." },
+        ].filter(Boolean).map((check) => ({ id: crypto.randomUUID(), crawlRunId: id, crawledUrlId: urlId, status: "open", ...check }));
+        if (checks.length) {
+          const { error: checkError } = await db.from("TechnicalCheck").insert(checks);
+          if (checkError) throw checkError;
+        }
+        const completedAt = new Date().toISOString();
+        const { error: runError } = await db.from("CrawlRun").update({ status: "completed", completedAt, totalUrls: 1 }).eq("id", id);
+        if (runError) throw runError;
+        const createdRun = await run(db, id);
+        const summary = summarize(createdRun);
+        await db.from("Website").update({ lastAuditAt: completedAt, seoScore: summary.score }).eq("id", w.id);
+        return { status: 200, payload: { run: createdRun, summary, comparison: null } };
+      } catch (crawlError) {
+        await db.from("CrawlRun").update({ status: "failed", completedAt: new Date().toISOString() }).eq("id", id);
+        if (crawlError instanceof HttpError) throw crawlError;
+        throw new HttpError(422, "The website could not be reached for auditing");
+      }
+    }
+  }
+  const rm = path.match(/^\/audits\/([^/]+)$/);
+  if (req.method === "GET" && rm) {
+    const r = await run(db, rm[1]);
+    await assertWebsite(db, user, r.websiteId);
+    requirePermission(user, ...read);
+    return {
+      status: 200,
+      payload: { run: r, summary: summarize(r), comparison: null },
+    };
+  }
+  const cm = path.match(
+    /^\/technical-checks\/([^/]+)\/(create-task|resolution)$/,
+  );
+  if (cm) {
+    requirePermission(user, ...manage);
+    const { data: check, error } = await db
+      .from("TechnicalCheck")
+      .select("*")
+      .eq("id", cm[1])
+      .maybeSingle();
+    if (error) throw error;
+    if (!check) throw new HttpError(404, "Technical check not found");
+    const r = await run(db, check.crawlRunId);
+    const w = await assertWebsite(db, user, r.websiteId);
+    if (req.method === "PATCH" && cm[2] === "resolution") {
+      const input = await body(req),
+        resolved = Boolean(input.resolved);
+      const { data, error: e } = await db
+        .from("TechnicalCheck")
+        .update({
+          status: resolved ? "resolved" : "open",
+          resolvedAt: resolved ? new Date().toISOString() : null,
+        })
+        .eq("id", check.id)
+        .select("*")
+        .single();
+      if (e) throw e;
+      return { status: 200, payload: { check: data } };
+    }
+    if (req.method === "POST" && cm[2] === "create-task") {
+      const id = crypto.randomUUID();
+      const { data, error: e } = await db
+        .from("Task")
+        .insert({
+          id,
+          clientId: w.clientId,
+          websiteId: w.id,
+          createdBy: user.id,
+          title: check.description ?? `Resolve ${check.checkType}`,
+          category: "technical_seo",
+          priority: check.severity,
+          status: "todo",
+        })
+        .select("*")
+        .single();
+      if (e) throw e;
+      return { status: 201, payload: { task: data } };
+    }
+  }
+  return null;
+}
