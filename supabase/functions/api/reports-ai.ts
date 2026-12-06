@@ -28,7 +28,16 @@ function reportDate(value: unknown) {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value ?? "");
 }
 
-async function buildReportSnapshot(db: SupabaseClient, clientId: string, periodEnd: string) {
+function reportBoundary(value: unknown) {
+  const date = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T00:00:00Z`) : new Date(NaN);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new HttpError(422, "Choose valid report start and end dates");
+  }
+  return date;
+}
+
+async function buildReportSnapshot(db: SupabaseClient, clientId: string, start: string, end: string) {
   const { data: websites, error: websiteError } = await db.from("Website").select("id, domain, seoScore").eq("clientId", clientId);
   if (websiteError) throw websiteError;
   const scores = (websites ?? []).map((website) => website.seoScore).filter((score) => score != null);
@@ -41,6 +50,7 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, periodE
   const keywordIds = (keywords.data ?? []).map((keyword) => keyword.id);
   const rankings = keywordIds.length
     ? await db.from("KeywordRanking").select("keywordId, rankPosition, recordedAt").in("keywordId", keywordIds)
+      .neq("source", "mock").gte("recordedAt", start).lt("recordedAt", end)
     : { data: [], error: null };
   if (rankings.error) throw rankings.error;
   const byKeyword = new Map<string, { rankPosition: number; recordedAt: string }[]>();
@@ -60,16 +70,39 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, periodE
     if (latest < previous) improved += 1;
     else declined += 1;
   }
-  const { data: tasks, error: taskError } = await db.from("Task").select("title, status, priority, createdAt").eq("clientId", clientId);
+  const { data: tasks, error: taskError } = await db.from("Task").select("title, status, priority")
+    .eq("clientId", clientId).gte("createdAt", start).lt("createdAt", end);
   if (taskError) throw taskError;
-  const end = new Date(periodEnd);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(String(periodEnd))) end.setUTCHours(23, 59, 59, 999);
-  const inPeriod = (tasks ?? []).filter((task) => new Date(task.createdAt).getTime() <= end.getTime());
+  const inPeriod = tasks ?? [];
   const completed = inPeriod.filter((task) => task.status === "done");
   const open = inPeriod.filter((task) => !["done", "cancelled"].includes(task.status));
   const recommendations = open.filter((task) => ["urgent", "high"].includes(task.priority)).map((task) => `Priority task: ${task.title}`);
+  const days = new Map<string, { date: string; organicTraffic: number; clicks: number; impressions: number }>();
+  if (websiteIds.length) {
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await db.from("PageMetric").select("recordedAt, organicSessions, clicks, impressions")
+        .in("websiteId", websiteIds).neq("source", "mock").gte("recordedAt", start).lt("recordedAt", end)
+        .order("recordedAt").order("id").range(offset, offset + 499);
+      if (error) throw error;
+      for (const row of data ?? []) {
+        const date = row.recordedAt.slice(0, 10);
+        const day = days.get(date) ?? { date, organicTraffic: 0, clicks: 0, impressions: 0 };
+        day.organicTraffic += row.organicSessions ?? 0;
+        day.clicks += row.clicks ?? 0;
+        day.impressions += row.impressions ?? 0;
+        days.set(date, day);
+      }
+      if ((data?.length ?? 0) < 500) break;
+    }
+  }
+  const trend = [...days.values()];
   return {
-    performance: { organicTraffic: 0, clicks: 0, impressions: 0, trend: [] },
+    performance: {
+      organicTraffic: trend.length ? trend.reduce((total, day) => total + day.organicTraffic, 0) : null,
+      clicks: trend.length ? trend.reduce((total, day) => total + day.clicks, 0) : null,
+      impressions: trend.length ? trend.reduce((total, day) => total + day.impressions, 0) : null,
+      trend,
+    },
     keywords: { improved, declined, tracked: keywordIds.length },
     technicalHealth: { averageScore, openIssues: 0, highlights: [] },
     tasks: {
@@ -83,8 +116,9 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, periodE
 }
 
 function reportSummary(clientName: string, snapshot: any) {
-  const health = snapshot.technicalHealth.averageScore == null ? "not audited yet" : String(snapshot.technicalHealth.averageScore);
-  return `${clientName} has an SEO health score of ${health}. ${snapshot.keywords.improved} tracked keywords improved and ${snapshot.tasks.completed} tasks are complete.`;
+  const score = snapshot.technicalHealth.averageScore;
+  const health = score == null ? "has not been audited yet" : `has an SEO health score of ${score}`;
+  return `${clientName} ${health}. ${snapshot.keywords.improved} tracked keywords improved and ${snapshot.tasks.completed} tasks are complete.`;
 }
 
 function reportDocument(report: any) {
@@ -191,7 +225,10 @@ export async function reportRoutes(
       clientId = requiredString(input.clientId, "clientId");
     const client = await assertClient(db, user, clientId),
       now = new Date().toISOString();
-    const reportData = await buildReportSnapshot(db, clientId, String(input.periodEnd ?? now));
+    const start = reportBoundary(input.periodStart), end = reportBoundary(input.periodEnd);
+    if (start > end) throw new HttpError(422, "Report start must be on or before the end date");
+    end.setUTCDate(end.getUTCDate() + 1);
+    const reportData = await buildReportSnapshot(db, clientId, start.toISOString(), end.toISOString());
     const record = {
       id: crypto.randomUUID(),
       clientId,
@@ -278,7 +315,7 @@ export async function reportRoutes(
     return {
       status: 200,
       payload: {
-        client,
+        client: { id: client.id, companyName: client.companyName, status: client.status },
         reports: await Promise.all(
           (data ?? []).map((report) => hydrateReport(db, report)),
         ),

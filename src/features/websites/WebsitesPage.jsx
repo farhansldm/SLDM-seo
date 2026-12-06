@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BarChart3, ExternalLink, Globe2, Pencil, Plus, Radar, Settings2, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Alert, Badge, Button, Checkbox, ConfirmationActions, Dialog, EmptyState, ErrorState, IconButton, Input, PageHeader, Panel, Select, Skeleton, Tabs, Toolbar, useToast } from "../../components/ui/index.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
-import { formatDate } from "../../lib/formatDate.js";
+import { countLabel, formatDate } from "../../lib/formatDate.js";
+import { performanceDataLabel, searchEngineLabels } from "../../lib/workspaceLabels.js";
+import { fetchSeoSummary } from "../seo-dashboard/seoDashboardApi.js";
 import { createCompetitor, createWebsite, deleteCompetitor, deleteWebsite, updateCompetitor, updateWebsite } from "./websiteApi.js";
 
 const emptyWebsite = { domain: "", cms: "WordPress", businessCategory: "", preferredLocale: "en-US", primaryCountry: "United States", targetLocations: "United States", targetSearchEngines: ["google"], status: "active", isMock: false };
@@ -36,6 +38,23 @@ export function WebsitesPage() {
   const [websiteToRemove, setWebsiteToRemove] = useState(false);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [performance, setPerformance] = useState(null);
+  const selectedId = selected?.id;
+
+  useEffect(() => {
+    if (!selectedId || activeTab !== "overview") return undefined;
+    let active = true;
+    fetchSeoSummary(selectedId).then(({ freshness }) => {
+      if (active) setPerformance({ websiteId: selectedId, freshness });
+    }).catch(() => {
+      if (active) setPerformance({ websiteId: selectedId, error: true });
+    });
+    return () => { active = false; };
+  }, [selectedId, activeTab]);
+
+  const dataState = performance?.websiteId === selectedId
+    ? performance?.error ? "Data status unavailable" : performanceDataLabel(performance?.freshness)
+    : "Checking data status";
 
   function openCreate() { setEditing(false); setForm({ ...emptyWebsite, primaryCountry: workspace.selectedClient?.primaryCountry ?? "United States" }); setWebsiteDialog(true); }
   function openEdit() { if (!selected) return; setEditing(true); setForm(toForm(selected)); setWebsiteDialog(true); }
@@ -103,9 +122,9 @@ export function WebsitesPage() {
       <section className="website-identity"><div><span className="website-favicon"><Globe2 size={22} /></span><div><h2>{selected.domain}</h2><p>{selected.businessCategory ?? "Business category not set"} · {selected.cms ?? "Platform not set"}</p></div></div><div><Badge tone={selected.status === "active" ? "success" : "neutral"}>{selected.status}</Badge><a aria-label={`Open ${selected.domain}`} href={`https://${selected.domain}`} rel="noreferrer" target="_blank"><ExternalLink size={17} /></a></div></section>
       <Tabs active={activeTab} ariaLabel="Website sections" items={websiteTabs} onChange={setActiveTab} />
       <section className="website-tab-content">
-        {activeTab === "overview" ? <div className="website-overview-grid"><Panel title="Workspace readiness"><dl className="detail-list"><div><dt>CMS</dt><dd>{selected.cms ?? "Not set"}</dd></div><div><dt>Locale</dt><dd>{selected.preferredLocale ?? "Not set"}</dd></div><div><dt>Primary market</dt><dd>{selected.primaryCountry ?? "Not set"}</dd></div><div><dt>SEO score</dt><dd>{selected.seoScore ?? "No audit"}</dd></div></dl></Panel><Panel title="Targeting"><div className="website-targets"><div><span>Locations</span><p>{Array.isArray(selected.targetLocations) && selected.targetLocations.length ? selected.targetLocations.join(", ") : "No locations configured"}</p></div><div><span>Search engines</span><p>{Array.isArray(selected.targetSearchEngines) ? selected.targetSearchEngines.join(", ") : "Google"}</p></div><div><span>Data state</span><Badge tone={selected.isMock ? "warning" : "info"}>{selected.isMock ? "Demo workspace" : "Awaiting connected data"}</Badge></div></div></Panel><Panel actions={<Link className="panel-link" to="/audits">Open audits</Link>} title="Technical health"><EmptyState description={selected.lastAuditAt ? `Last audited ${formatDate(selected.lastAuditAt)}` : "Run the first crawl to establish technical health."} icon={BarChart3} title={selected.seoScore != null ? `SEO score ${selected.seoScore}` : "No audit baseline"} /></Panel></div> : null}
-        {activeTab === "settings" ? <Panel actions={<Button icon={Pencil} onClick={openEdit} size="sm" variant="secondary">Edit</Button>} title="Search configuration"><dl className="settings-list"><div><dt>Domain</dt><dd>{selected.domain}</dd></div><div><dt>Website platform</dt><dd>{selected.cms ?? "Not set"}</dd></div><div><dt>Business category</dt><dd>{selected.businessCategory ?? "Not set"}</dd></div><div><dt>Content language</dt><dd>{selected.preferredLocale ?? "Not set"}</dd></div><div><dt>Primary country</dt><dd>{selected.primaryCountry ?? "Not set"}</dd></div><div><dt>Target locations</dt><dd>{selected.targetLocations?.join?.(", ") || "Not set"}</dd></div><div><dt>Search engines</dt><dd>{selected.targetSearchEngines?.join?.(", ") || "Google"}</dd></div></dl></Panel> : null}
-        {activeTab === "competitors" ? <Panel actions={<Button icon={Plus} onClick={() => setCompetitorDialog(true)} size="sm">Add competitor</Button>} description="Domains compared against this website" title="Competitors"><div className="competitor-grid">{selected.competitors?.length ? selected.competitors.map((item) => <article key={item.id}><div><span className="record-icon"><Radar size={17} /></span><span><strong>{item.name || item.domain}</strong><small>{item.domain}</small></span></div><div className="competitor-actions"><Select aria-label={`Priority for ${item.domain}`} onChange={(event) => changeCompetitorPriority(item.id, event.target.value)} value={item.priority}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></Select><small>{item.backlinks?.length ?? 0} known links</small><IconButton icon={Trash2} label={`Remove ${item.domain}`} onClick={() => setCompetitorToRemove(item)} size="sm" /></div></article>) : <EmptyState action={<Button icon={Plus} onClick={() => setCompetitorDialog(true)}>Add competitor</Button>} description="Add the domains this website competes with in organic search." icon={Radar} title="No competitors" />}</div></Panel> : null}
+        {activeTab === "overview" ? <div className="website-overview-grid"><Panel title="Workspace readiness"><dl className="detail-list"><div><dt>CMS</dt><dd>{selected.cms ?? "Not set"}</dd></div><div><dt>Locale</dt><dd>{selected.preferredLocale ?? "Not set"}</dd></div><div><dt>Primary market</dt><dd>{selected.primaryCountry ?? "Not set"}</dd></div><div><dt>SEO score</dt><dd>{selected.seoScore ?? "No audit"}</dd></div></dl></Panel><Panel title="Targeting"><div className="website-targets"><div><span>Locations</span><p>{Array.isArray(selected.targetLocations) && selected.targetLocations.length ? selected.targetLocations.join(", ") : "No locations configured"}</p></div><div><span>Search engines</span><p>{searchEngineLabels(selected.targetSearchEngines)}</p></div><div><span>Data state</span><Badge tone={selected.isMock ? "warning" : "info"}>{dataState}</Badge></div></div></Panel><Panel actions={<Link className="panel-link" to="/audits">Open audits</Link>} title="Technical health"><EmptyState description={selected.lastAuditAt ? `Last audited ${formatDate(selected.lastAuditAt)}` : "Run the first crawl to establish technical health."} icon={BarChart3} title={selected.seoScore != null ? `SEO score ${selected.seoScore}` : "No audit baseline"} /></Panel></div> : null}
+        {activeTab === "settings" ? <Panel actions={<Button icon={Pencil} onClick={openEdit} size="sm" variant="secondary">Edit</Button>} title="Search configuration"><dl className="settings-list"><div><dt>Domain</dt><dd>{selected.domain}</dd></div><div><dt>Website platform</dt><dd>{selected.cms ?? "Not set"}</dd></div><div><dt>Business category</dt><dd>{selected.businessCategory ?? "Not set"}</dd></div><div><dt>Content language</dt><dd>{selected.preferredLocale ?? "Not set"}</dd></div><div><dt>Primary country</dt><dd>{selected.primaryCountry ?? "Not set"}</dd></div><div><dt>Target locations</dt><dd>{selected.targetLocations?.join?.(", ") || "Not set"}</dd></div><div><dt>Search engines</dt><dd>{searchEngineLabels(selected.targetSearchEngines)}</dd></div></dl></Panel> : null}
+        {activeTab === "competitors" ? <Panel actions={<Button icon={Plus} onClick={() => setCompetitorDialog(true)} size="sm">Add competitor</Button>} description="Domains compared against this website" title="Competitors"><div className="competitor-grid">{selected.competitors?.length ? selected.competitors.map((item) => <article key={item.id}><div><span className="record-icon"><Radar size={17} /></span><span><strong>{item.name || item.domain}</strong><small>{item.domain}</small></span></div><div className="competitor-actions"><Select aria-label={`Priority for ${item.domain}`} onChange={(event) => changeCompetitorPriority(item.id, event.target.value)} value={item.priority}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></Select><small>{countLabel(item.backlinks?.length ?? 0, "known link")}</small><IconButton icon={Trash2} label={`Remove ${item.domain}`} onClick={() => setCompetitorToRemove(item)} size="sm" /></div></article>) : <EmptyState action={<Button icon={Plus} onClick={() => setCompetitorDialog(true)}>Add competitor</Button>} description="Add the domains this website competes with in organic search." icon={Radar} title="No competitors" />}</div></Panel> : null}
       </section>
     </>}
 

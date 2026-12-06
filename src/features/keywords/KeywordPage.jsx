@@ -66,7 +66,7 @@ export function KeywordPage() {
   const [filters, setFilters] = useState(loadSavedFilters);
   const [activeTab, setActiveTab] = useState("tracked");
   const [keywordForm, setKeywordForm] = useState(initialKeyword);
-  const [importCsv, setImportCsv] = useState("keyword,searchVolume,difficulty,cpc,intent,device,location,language\nseo agency,1200,42,3.2,commercial,desktop,United States,en");
+  const [importCsv, setImportCsv] = useState("");
   const [seed, setSeed] = useState("");
   const [ideas, setIdeas] = useState([]);
   const [dashboard, setDashboard] = useState(null);
@@ -442,15 +442,21 @@ export function KeywordPage() {
 
       {activeTab === "bulk" ? (
         <Panel className="keyword-actions" description="Paste a CSV list, generate sample ranking history, or export the current filtered view. Generated history is sample data until a live rank provider is connected." title="Bulk tools">
-          <Textarea aria-label="Keyword CSV data" onChange={(event) => setImportCsv(event.target.value)} value={importCsv} />
+          <Textarea aria-label="Keyword CSV data" placeholder="One keyword per line, or CSV with a keyword header" onChange={(event) => setImportCsv(event.target.value)} value={importCsv} />
           <div className="keyword-action-buttons">
-            <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => run(async () => {
+            <Button disabled={!websiteId || isLoading || !importCsv.trim()} icon={Upload} onClick={() => run(async () => {
               const result = await importKeywords({ websiteId, csv: importCsv });
-              await loadDashboard();
+              if (result.imported) {
+                setFilters(initialFilters);
+                await loadDashboard(initialFilters);
+                setActiveTab("tracked");
+                setImportCsv("");
+              }
               notify(result.imported ? `Imported ${result.imported} keyword${result.imported === 1 ? "" : "s"}${result.skipped ? `, ${result.skipped} already tracked` : ""}` : "Those keywords are already tracked", result.imported ? "success" : "warning");
             })}>Import CSV</Button>
             <Button disabled={!websiteId || isLoading} icon={Play} onClick={() => run(async () => {
               const response = await generateRankings({ websiteId, days: 30 });
+              setFilters(initialFilters);
               setDashboard(response);
               setSelectedKeywordId(response.keywords?.[0]?.id ?? "");
               setRange("30");
@@ -459,6 +465,7 @@ export function KeywordPage() {
             })} variant="secondary">Sample 30-day history</Button>
             <Button disabled={!websiteId || isLoading} icon={Play} onClick={() => run(async () => {
               const response = await generateRankings({ websiteId, days: 90 });
+              setFilters(initialFilters);
               setDashboard(response);
               setSelectedKeywordId(response.keywords?.[0]?.id ?? "");
               setRange("90");

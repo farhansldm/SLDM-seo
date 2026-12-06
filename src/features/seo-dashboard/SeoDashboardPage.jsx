@@ -5,6 +5,7 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 
 import { Alert, Badge, Button, ContextSummary, DataTable, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Toolbar } from "../../components/ui/index.js";
 import { formatDate, formatDateTime } from "../../lib/formatDate.js";
+import { performanceDataLabel } from "../../lib/workspaceLabels.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { fetchSeoDashboard } from "./seoDashboardApi.js";
 
@@ -20,7 +21,7 @@ function formatStamp(value) {
 }
 
 function percent(value) {
-  return `${Math.round(Number(value ?? 0) * 1000) / 10}%`;
+  return value == null ? "Not available" : `${Math.round(Number(value) * 1000) / 10}%`;
 }
 
 function shortDate(value) {
@@ -166,18 +167,18 @@ export function SeoDashboardPage() {
           <section aria-label="Data freshness" className="freshness-strip">
             <strong>{dashboard.website.domain}</strong>
             <span>{dashboard.client.companyName}</span>
-            <StatusIndicator label={dashboard.freshness.mode === "live" ? "Live data" : "Demo data"} status={dashboard.freshness.mode === "live" ? "success" : "warning"} />
-            <span>Updated {formatStamp(dashboard.freshness.lastUpdatedAt)}</span>
+            <StatusIndicator label={performanceDataLabel(dashboard.freshness)} status={dashboard.freshness.mode === "live" ? "success" : "warning"} />
+            {dashboard.freshness.lastUpdatedAt ? <span>Updated {formatStamp(dashboard.freshness.lastUpdatedAt)}</span> : null}
             <Badge tone={dashboard.audience === "client" ? "info" : "neutral"}>{dashboard.audience === "client" ? "Client-safe view" : "Internal view"}</Badge>
           </section>
 
           <section aria-label="SEO key metrics" className="seo-kpis">
-            <KpiCard label="Organic traffic" value={kpis.organicTraffic} />
-            <KpiCard label="Clicks" value={kpis.clicks} />
-            <KpiCard label="Impressions" value={kpis.impressions} />
+            <KpiCard label="Organic traffic" value={kpis.organicTraffic ?? "Not available"} />
+            <KpiCard label="Clicks" value={kpis.clicks ?? "Not available"} />
+            <KpiCard label="Impressions" value={kpis.impressions ?? "Not available"} />
             <KpiCard label="CTR" value={percent(kpis.ctr)} />
             <KpiCard label="Avg position" value={kpis.averagePosition || "—"} />
-            <KpiCard label="SEO score" value={kpis.seoScore} />
+            <KpiCard label="SEO score" value={kpis.seoScore ?? "No audit"} />
             <KpiCard change={`${kpis.rankingMovement.improved} up · ${kpis.rankingMovement.declined} down`} changeTone={kpis.rankingMovement.declined > kpis.rankingMovement.improved ? "negative" : "positive"} label="Top 10 keywords" value={kpis.rankingMovement.top10} />
             <KpiCard change={`${kpis.tasks.overdue} overdue`} changeTone={kpis.tasks.overdue ? "negative" : "positive"} label="Open tasks" value={kpis.tasks.open} />
           </section>

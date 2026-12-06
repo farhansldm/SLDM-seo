@@ -13,7 +13,7 @@ export async function dashboardRoutes(
   const user = await authenticate(req, db),
     w = await assertWebsite(db, user, m[1]);
   const tables = await Promise.all([
-    db.from("PageMetric").select("*").eq("websiteId", w.id).order("recordedAt"),
+    db.from("PageMetric").select("*").eq("websiteId", w.id).order("recordedAt", { ascending: false }),
     db.from("Keyword").select("*").eq("websiteId", w.id),
     db.from("Backlink").select("*").eq("websiteId", w.id),
     db.from("Task").select("*").eq("websiteId", w.id),
@@ -35,42 +35,50 @@ export async function dashboardRoutes(
     .eq("id", w.clientId)
     .single();
   if (clientError) throw clientError;
+  const measured = metrics.filter((x) => x.source !== "mock");
+  const visibleMetrics = [...(measured.length ? measured : metrics)].reverse();
   const byDate = new Map<string, any>();
-  for (const x of metrics) {
+  for (const x of visibleMetrics) {
     const date = String(x.recordedAt).slice(0, 10),
       r = byDate.get(date) ?? {
         date,
         clicks: 0,
         impressions: 0,
         organicTraffic: 0,
-        averagePosition: 0,
-        ctr: 0,
+      averagePosition: null as number | null,
+      positionTotal: 0,
+      positionWeight: 0,
+      ctr: null as number | null,
       };
     r.clicks += x.clicks ?? 0;
     r.impressions += x.impressions ?? 0;
     r.organicTraffic += x.organicSessions ?? 0;
-    r.averagePosition = Number(x.avgPosition ?? 0);
-    r.ctr = r.impressions ? r.clicks / r.impressions : 0;
+    if (x.avgPosition != null && x.impressions > 0) {
+      r.positionWeight += x.impressions;
+      r.positionTotal += Number(x.avgPosition) * x.impressions;
+      r.averagePosition = r.positionTotal / r.positionWeight;
+    }
+    r.ctr = r.impressions ? r.clicks / r.impressions : null;
     byDate.set(date, r);
   }
-  const traffic = [...byDate.values()],
+  const traffic = [...byDate.values()].map(({ positionTotal: _total, positionWeight: _weight, ...row }) => row),
     latest = traffic.at(-1) ?? {},
-    open = tasks.filter((x) => x.status !== "done"),
+    latestMeasured = measured[0],
+    open = tasks.filter((x) => !["done", "cancelled"].includes(x.status)),
     payload: any = {
       website: { id: w.id, domain: w.domain, clientId: w.clientId },
       client,
       freshness: {
-        mode: w.isMock ? "mock" : "live",
-        lastUpdatedAt: w.lastAuditAt,
-        label: w.isMock ? "Mock data" : "Live data",
+        mode: latestMeasured ? "live" : w.isMock || metrics.length ? "mock" : "unconnected",
+        lastUpdatedAt: latestMeasured?.recordedAt ?? metrics[0]?.recordedAt ?? null,
       },
       kpis: {
-        organicTraffic: latest.organicTraffic ?? 0,
-        clicks: latest.clicks ?? 0,
-        impressions: latest.impressions ?? 0,
-        ctr: latest.ctr ?? 0,
-        averagePosition: latest.averagePosition ?? 0,
-        seoScore: w.seoScore ?? audits[0]?.overallScore ?? 0,
+        organicTraffic: latest.organicTraffic ?? null,
+        clicks: latest.clicks ?? null,
+        impressions: latest.impressions ?? null,
+        ctr: latest.ctr ?? null,
+        averagePosition: latest.averagePosition ?? null,
+        seoScore: w.seoScore ?? audits[0]?.overallScore ?? null,
         rankingMovement: {
           improved: 0,
           declined: 0,

@@ -217,6 +217,7 @@ export async function clientRoutes(
   db: SupabaseClient,
 ) {
   if (!path.startsWith("/clients") && path !== "/team-members") return null;
+  if (/^\/clients\/[^/]+\/websites$/.test(path)) return null;
   const user = await authenticate(req, db);
 
   if (req.method === "GET" && path === "/clients") {
@@ -340,7 +341,6 @@ export async function clientRoutes(
       payload: { client: await hydrateClient(db, client, user.role) },
     };
   }
-  if (action === "websites") return null;
   requirePermission(
     user,
     ...(action === "assignments" ? teamPermissions : managePermissions),

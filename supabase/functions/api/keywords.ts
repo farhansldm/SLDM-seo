@@ -2,6 +2,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { authenticate, requirePermission } from "./_shared/auth.ts";
 import { assertWebsite } from "./_shared/data.ts";
 import { body, HttpError, requiredString } from "./_shared/http.ts";
+import { parseKeywordCsv } from "./_shared/keyword-csv.js";
 
 const read = [
   "website:manage_all",
@@ -69,18 +70,25 @@ async function dashboard(db: SupabaseClient, websiteId: string, url: URL) {
   if (device) list = list.filter((x) => String(x.device ?? "").toLowerCase() === device);
   if (location) list = list.filter((x) => String(x.location ?? "").toLowerCase() === location);
   const ids = list.map((x) => x.id);
-  const rr = ids.length
-    ? await db
-        .from("KeywordRanking")
-        .select("*")
-        .in("keywordId", ids)
-        .order("recordedAt")
-    : { data: [], error: null };
-  if (rr.error) throw rr.error;
+  const rankings = new Map<string, Record<string, unknown>[]>();
+  for (let batch = 0; batch < ids.length; batch += 50) {
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await db.from("KeywordRanking").select("*")
+        .in("keywordId", ids.slice(batch, batch + 50))
+        .order("recordedAt").order("id").range(offset, offset + 499);
+      if (error) throw error;
+      for (const row of data ?? []) {
+        const history = rankings.get(row.keywordId) ?? [];
+        history.push(row);
+        rankings.set(row.keywordId, history);
+      }
+      if ((data?.length ?? 0) < 500) break;
+    }
+  }
   const enriched = list.map((k) =>
     enrich({
       ...k,
-      rankings: (rr.data ?? []).filter((r) => r.keywordId === k.id),
+      rankings: rankings.get(k.id) ?? [],
     }),
   );
   const ms = enriched.map((k) => k.movement);
@@ -113,14 +121,6 @@ async function assertUniqueKeyword(db: SupabaseClient, websiteId: string, input:
   if ((data ?? []).some((keyword) => keyword.id !== excludeId && keywordIdentity(keyword) === identity)) {
     throw new HttpError(409, "This keyword is already tracked for that location and device");
   }
-}
-
-function keywordRows(csv: string) {
-  const lines = String(csv ?? "").replace(/^\uFEFF/, "").trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  if (!lines.length) return [];
-  const headers = lines[0].split(",").map((header) => header.trim().toLowerCase());
-  if (!headers.includes("keyword")) return lines.map((line) => ({ keyword: line.split(",")[0].trim() }));
-  return lines.slice(1).map((line) => Object.fromEntries(line.split(",").map((value, index) => [headers[index], value.trim()])));
 }
 
 function keywordRecord(input: Record<string, unknown>) {
@@ -279,7 +279,14 @@ export async function keywordRoutes(
     if (currentError) throw currentError;
     const seen = new Set((current ?? []).map((keyword) => keywordIdentity(keyword)));
     let skipped = 0;
-    const records = keywordRows(String(input.csv ?? "")).flatMap((row) => {
+    let parsed;
+    try {
+      parsed = parseKeywordCsv(String(input.csv ?? ""));
+    } catch (error) {
+      throw new HttpError(422, (error as Error).message);
+    }
+    if (!parsed.some((row) => row.keyword?.trim())) throw new HttpError(422, "Paste at least one keyword to import");
+    const records = parsed.flatMap((row) => {
       if (!String(row.keyword ?? "").trim()) return [];
       const record = { id: crypto.randomUUID(), websiteId: wid, ...keywordRecord(row) };
       const identity = keywordIdentity(record);
@@ -307,12 +314,12 @@ export async function keywordRoutes(
     requirePermission(user, ...manage);
     const input = await body(req),
       days = Number(input.days) === 90 ? 90 : 30;
-    const d = await dashboard(db, wid, url);
-    const ids = d.keywords.map((k) => k.id);
-    if (ids.length)
-      await db.from("KeywordRanking").delete().in("keywordId", ids);
+    const { data: keywords, error: keywordError } = await db.from("Keyword").select("id").eq("websiteId", wid);
+    if (keywordError) throw keywordError;
+    if (!keywords?.length) throw new HttpError(422, "Track at least one keyword before generating sample history");
+    const ids = keywords.map((keyword) => keyword.id);
     const now = new Date();
-    const rows = d.keywords.flatMap((k) =>
+    const rows = keywords.flatMap((k) =>
       Array.from({ length: days }, (_, i) => {
         const date = new Date(now);
         date.setDate(now.getDate() - (days - i - 1));
@@ -328,8 +335,14 @@ export async function keywordRoutes(
         };
       }),
     );
-    if (rows.length) {
-      const { error } = await db.from("KeywordRanking").insert(rows);
+    // Replace only previous sample rows. Measured rankings are never deleted by this action.
+    for (let offset = 0; offset < ids.length; offset += 50) {
+      const { error } = await db.from("KeywordRanking").delete()
+        .in("keywordId", ids.slice(offset, offset + 50)).eq("source", "mock");
+      if (error) throw error;
+    }
+    for (let offset = 0; offset < rows.length; offset += 500) {
+      const { error } = await db.from("KeywordRanking").insert(rows.slice(offset, offset + 500));
       if (error) throw error;
     }
     return {

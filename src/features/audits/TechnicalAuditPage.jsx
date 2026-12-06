@@ -87,7 +87,13 @@ export function TechnicalAuditPage() {
   async function runAudit() {
     if (!websiteId) throw new Error("Select a website from the workspace header first");
     setProgress(`Starting ${selectedWebsite?.domain ?? "website"}`);
-    const response = await runTechnicalAudit({ websiteId });
+    let response;
+    try {
+      response = await runTechnicalAudit({ websiteId });
+    } catch (error) {
+      await loadRuns(false).catch(() => {});
+      throw error;
+    }
     if (response.queued) {
       setProgress("Audit queued");
       const completed = await waitForRun(response.crawlRun.id);

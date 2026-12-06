@@ -157,8 +157,8 @@ export function ReportsPage() {
               <p className="report-summary">{selected.summary}</p>
 
               <div className="report-kpis">
-                <article><span>Organic traffic</span><strong>{number(data.performance.organicTraffic)}</strong></article>
-                <article><span>Clicks</span><strong>{number(data.performance.clicks)}</strong></article>
+                <article><span>Organic traffic</span><strong>{data.performance.trend?.length ? number(data.performance.organicTraffic) : "Not available"}</strong></article>
+                <article><span>Clicks</span><strong>{data.performance.trend?.length ? number(data.performance.clicks) : "Not available"}</strong></article>
                 <article><span>Keywords improved</span><strong>{number(data.keywords.improved)}</strong></article>
                 <article><span>SEO health</span><strong>{data.technicalHealth.averageScore == null ? "No audit yet" : data.technicalHealth.averageScore}</strong></article>
                 <article><span>Completed tasks</span><strong>{data.tasks.completed}</strong></article>
@@ -167,7 +167,7 @@ export function ReportsPage() {
 
               <div className="report-chart">
                 <h3>Organic performance</h3>
-                <ResponsiveContainer height={240} width="100%">
+                {data.performance.trend?.length ? <ResponsiveContainer height={240} width="100%">
                   <LineChart data={data.performance.trend}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--color-divider)" />
                     <XAxis dataKey="date" />
@@ -176,7 +176,7 @@ export function ReportsPage() {
                     <Line dataKey="organicTraffic" name="Organic traffic" stroke="var(--chart-1)" strokeWidth={2} />
                     <Line dataKey="clicks" name="Clicks" stroke="var(--chart-3)" strokeWidth={2} />
                   </LineChart>
-                </ResponsiveContainer>
+                </ResponsiveContainer> : <EmptyState title="No organic performance data" description="No measurements are available for this report period." />}
               </div>
 
               {data.tasks.completedTitles?.length || data.recommendations?.length ? (

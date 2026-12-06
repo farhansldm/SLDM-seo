@@ -163,10 +163,11 @@ export async function websiteRoutes(
   path: string,
   db: SupabaseClient,
 ) {
-  if (!path.includes("/websites") && !path.startsWith("/competitors/"))
-    return null;
-  const user = await authenticate(req, db);
   const listMatch = path.match(/^\/clients\/([^/]+)\/websites$/);
+  const websiteMatch = path.match(/^\/websites\/([^/]+)(?:\/(competitors))?$/);
+  const competitorMatch = path.match(/^\/competitors\/([^/]+)$/);
+  if (!listMatch && !websiteMatch && !competitorMatch) return null;
+  const user = await authenticate(req, db);
   if (listMatch) {
     const clientId = listMatch[1];
     await assertClient(db, user, clientId);
@@ -207,7 +208,6 @@ export async function websiteRoutes(
     }
   }
 
-  const websiteMatch = path.match(/^\/websites\/([^/]+)(?:\/(competitors))?$/);
   if (websiteMatch) {
     requirePermission(user, ...managePermissions);
     const websiteId = websiteMatch[1];
@@ -285,7 +285,6 @@ export async function websiteRoutes(
     }
   }
 
-  const competitorMatch = path.match(/^\/competitors\/([^/]+)$/);
   if (competitorMatch) {
     requirePermission(user, ...managePermissions);
     const competitor = await competitorAccess(db, user, competitorMatch[1]);

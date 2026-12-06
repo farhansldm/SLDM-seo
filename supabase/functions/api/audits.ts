@@ -70,6 +70,32 @@ function targetUrl(domain: string) {
 function matchContent(html: string, pattern: RegExp) {
   return html.match(pattern)?.[1]?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() ?? null;
 }
+
+async function readHomepage(response: Response) {
+  const maxBytes = 2_000_000;
+  if (Number(response.headers.get("content-length")) > maxBytes) {
+    await response.body?.cancel();
+    throw new HttpError(422, "Website response is too large to audit safely");
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let bytes = 0, html = "";
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) return html + decoder.decode();
+      bytes += chunk.value.byteLength;
+      if (bytes > maxBytes) {
+        await reader.cancel();
+        throw new HttpError(422, "Website response is too large to audit safely");
+      }
+      html += decoder.decode(chunk.value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
 export async function auditRoutes(
   req: Request,
   path: string,
@@ -117,14 +143,18 @@ export async function auditRoutes(
       try {
         const url = targetUrl(w.domain);
         const startedAt = performance.now();
-        const response = await fetch(url, {
-          redirect: "follow",
-          signal: AbortSignal.timeout(12_000),
-          headers: { "User-Agent": "SLDM-SEO-Audit/1.0" },
-        });
-        const contentLength = Number(response.headers.get("content-length") ?? 0);
-        if (contentLength > 2_000_000) throw new HttpError(422, "Website response is too large to audit safely");
-        const html = (await response.text()).slice(0, 2_000_000);
+        let response: Response, html: string;
+        try {
+          response = await fetch(url, {
+            redirect: "follow",
+            signal: AbortSignal.timeout(12_000),
+            headers: { "User-Agent": "SLDM-SEO-Audit/1.0" },
+          });
+          html = await readHomepage(response);
+        } catch (error) {
+          if (error instanceof HttpError) throw error;
+          throw new HttpError(422, "The website could not be reached. Confirm the homepage is accessible over HTTPS.");
+        }
         const title = matchContent(html, /<title[^>]*>([\s\S]*?)<\/title>/i);
         const metaDescription = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i)?.[1]
           ?? html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i)?.[1]
@@ -177,12 +207,12 @@ export async function auditRoutes(
         if (runError) throw runError;
         const createdRun = await run(db, id);
         const summary = summarize(createdRun);
-        await db.from("Website").update({ lastAuditAt: completedAt, seoScore: summary.score }).eq("id", w.id);
+        const { error: websiteError } = await db.from("Website").update({ lastAuditAt: completedAt, seoScore: summary.score }).eq("id", w.id);
+        if (websiteError) throw websiteError;
         return { status: 200, payload: { run: createdRun, summary, comparison: null } };
       } catch (crawlError) {
         await db.from("CrawlRun").update({ status: "failed", completedAt: new Date().toISOString() }).eq("id", id);
-        if (crawlError instanceof HttpError) throw crawlError;
-        throw new HttpError(422, "The website could not be reached for auditing");
+        throw crawlError;
       }
     }
   }
@@ -236,7 +266,7 @@ export async function auditRoutes(
           createdBy: user.id,
           title: check.description ?? `Resolve ${check.checkType}`,
           category: "technical_seo",
-          priority: check.severity,
+          priority: ["critical", "high"].includes(check.severity) ? "high" : ["medium", "low"].includes(check.severity) ? check.severity : "medium",
           status: "todo",
         })
         .select("*")

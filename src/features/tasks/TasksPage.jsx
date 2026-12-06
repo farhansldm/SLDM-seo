@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Bell, Columns3, List, MessageSquare, Paperclip, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { formatDateTime } from "../../lib/formatDate.js";
+import { countLabel, formatDateTime } from "../../lib/formatDate.js";
+import { taskStatusLabel } from "../../lib/workspaceLabels.js";
 
 import { Alert, Badge, Button, ContextSummary, Dialog, Drawer, EmptyState, ErrorState, Input, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
 import { fetchTeamMembers } from "../clients/clientApi.js";
@@ -296,7 +297,7 @@ export function TasksPage() {
       {view === "board" ? (
         <section className="task-board" aria-label="Task board">
           {isLoading && !tasks.length ? <Skeleton lines={6} /> : boardGroups.map((column) => (
-            <Panel description={`${column.tasks.length} tasks`} key={column.status} title={column.status.replaceAll("_", " ")}>
+            <Panel description={countLabel(column.tasks.length, "task")} key={column.status} title={taskStatusLabel(column.status)}>
               <div className="task-board-column">
                 {column.tasks.length ? column.tasks.map((task) => (
                   <button key={task.id} onClick={() => run(() => openTask(task.id))} type="button">
@@ -321,7 +322,7 @@ export function TasksPage() {
                 <button className="task-list-row" key={task.id} onClick={() => run(() => openTask(task.id))} type="button">
                   <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>
                   <span><strong>{task.title}</strong><small>{task.client?.companyName ?? "Client"}{task.website?.domain ? ` · ${task.website.domain}` : ""}</small></span>
-                  <Badge tone={statusTone(task.status)}>{task.status.replaceAll("_", " ")}</Badge>
+                  <Badge tone={statusTone(task.status)}>{taskStatusLabel(task.status)}</Badge>
                   <span>{dueLabel(task.deadline)}</span>
                 </button>
               ))}
@@ -335,12 +336,12 @@ export function TasksPage() {
           <div className="task-drawer">
             <div className="task-drawer-meta">
               <Badge tone={priorityTone(selected.priority)}>{selected.priority}</Badge>
-              <StatusIndicator label={selected.status.replaceAll("_", " ")} status={statusTone(selected.status)} />
+              <StatusIndicator label={taskStatusLabel(selected.status)} status={statusTone(selected.status)} />
               <span>{formatDate(selected.deadline)}</span>
             </div>
 
             <Select label="Status" onChange={(event) => changeStatus(event.target.value)} value={selected.status}>
-              {statuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
+              {statuses.map((status) => <option key={status} value={status}>{taskStatusLabel(status)}</option>)}
             </Select>
 
             {canManage ? (
