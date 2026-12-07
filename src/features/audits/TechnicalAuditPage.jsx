@@ -120,9 +120,11 @@ export function TechnicalAuditPage() {
   const checks = useMemo(() => flattenChecks(activeRun), [activeRun]);
   const visibleChecks = useMemo(() => checks.filter((check) => {
     const severityMatch = severity === "all" || check.severity === severity;
+    const isResolved = check.status === "resolved";
+    const isPassing = check.status === "pass" || check.severity === "info";
     const repairMatch = repairStatus === "all"
-      || (repairStatus === "open" && check.status !== "resolved")
-      || (repairStatus === "resolved" && check.status === "resolved");
+      || (repairStatus === "open" && !isResolved && !isPassing)
+      || (repairStatus === "resolved" && isResolved);
     return severityMatch && repairMatch;
   }), [checks, repairStatus, severity]);
 
@@ -133,7 +135,7 @@ export function TechnicalAuditPage() {
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(check);
     });
-    const order = groupBy === "severity" ? ["critical", "high", "medium", "low"] : [...groups.keys()].sort();
+    const order = groupBy === "severity" ? ["critical", "high", "medium", "low", "info"] : [...groups.keys()].sort();
     return order.filter((key) => groups.has(key)).map((key) => ({ key, checks: groups.get(key) }));
   }, [groupBy, visibleChecks]);
 
@@ -176,7 +178,23 @@ export function TechnicalAuditPage() {
           <Badge tone={activeRun.source === "live" ? "success" : "warning"}>{activeRun.source === "live" ? "Live crawl" : "Demo crawl"}</Badge>
           <span>{countLabel(activeRun.totalUrls ?? 0, "page")}</span>
           <span>{formatDate(activeRun.completedAt ?? activeRun.startedAt)}</span>
+          {activeRun.diagnostics?.robotsTxtFound != null ? (
+            <span>robots.txt {activeRun.diagnostics.robotsTxtFound ? (activeRun.diagnostics.robotsDisallowAll ? "blocks all" : "ok") : "missing"}</span>
+          ) : null}
+          {activeRun.diagnostics?.sitemapUrlCount != null ? (
+            <span>{activeRun.diagnostics.sitemapUrlCount} sitemap URLs</span>
+          ) : null}
+          {activeRun.diagnostics?.schemaTypesFound?.length ? (
+            <span>Schema: {activeRun.diagnostics.schemaTypesFound.join(", ")}</span>
+          ) : null}
+          {activeRun.diagnostics?.pageSpeed && !activeRun.diagnostics.pageSpeed.error ? (
+            <span>Lighthouse SEO {activeRun.diagnostics.pageSpeed.seoScore ?? "-"} · Perf {activeRun.diagnostics.pageSpeed.performanceScore ?? "-"}</span>
+          ) : null}
         </section>
+      ) : null}
+
+      {activeRun?.status === "failed" && activeRun.errorMessage ? (
+        <Alert tone="error" title="Crawl interrupted">{activeRun.errorMessage}</Alert>
       ) : null}
 
       <section className="audit-summary">
@@ -228,6 +246,7 @@ export function TechnicalAuditPage() {
                 <option value="high">High</option>
                 <option value="medium">Medium</option>
                 <option value="low">Low</option>
+                <option value="info">Passed / Info</option>
               </Select>
               <Select aria-label="Filter by repair status" onChange={(event) => setRepairStatus(event.target.value)} value={repairStatus}>
                 <option value="open">Needs repair</option>

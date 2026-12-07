@@ -23,7 +23,11 @@ export function createAuthRouter({
   authService,
   userRepository = new PrismaUserRepository(),
   authProvider = new SupabaseAuthProvider(),
-  authRateLimiter = new SlidingWindowRateLimiter({ max: env.AUTH_RATE_LIMIT_MAX, windowMs: env.AUTH_RATE_LIMIT_WINDOW_MS }),
+  authRateLimiter = new SlidingWindowRateLimiter({
+    max: env.AUTH_RATE_LIMIT_MAX,
+    windowMs: env.AUTH_RATE_LIMIT_WINDOW_MS,
+    message: "Too many authentication requests. Try again shortly.",
+  }),
 } = {}) {
   const router = Router();
   const service = authService ?? new AuthService(userRepository);

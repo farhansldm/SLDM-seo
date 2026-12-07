@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import MarkdownIt from "markdown-it";
 import { Check, Clock3, RefreshCw, Send, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
+
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 
 import { Alert, Badge, Button, ContextSummary, EmptyState, ErrorState, PageHeader, Panel, Select, Skeleton, StatusIndicator, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
 import { formatDateTime } from "../../lib/formatDate.js";
@@ -118,7 +121,7 @@ export function AiWorkspacePage() {
   return (
     <main className="page-shell ai-page">
       <PageHeader
-        description="Generate evidence-bound research from the client data already stored in the platform. AI output is never client-ready until a manager reviews it."
+        description="Build an internal research draft from the evidence in the selected workspace."
         eyebrow="Internal research workspace"
         title="AI SEO analyst"
       />
@@ -184,7 +187,7 @@ export function AiWorkspacePage() {
               </Alert>
 
               <div className="ai-meta">
-                <span>Provider <strong>{selected.provider}</strong></span>
+                <span>Source <strong>{selected.provider === "workspace-evidence" ? "Workspace evidence" : selected.provider === "edge-mock" ? "Legacy template" : selected.provider}</strong></span>
                 <span>Model <strong>{selected.model}</strong></span>
                 <span>Runtime <strong>{selected.durationMs ?? 0} ms</strong></span>
                 <Badge tone={reviewTone(selected.status === "failed" ? "rejected" : selected.reviewStatus)}>
@@ -195,8 +198,22 @@ export function AiWorkspacePage() {
               {selected.status === "failed" ? (
                 <EmptyState description="Generation failed. Review the server provider configuration and try again." icon={ShieldAlert} title="No usable output" />
               ) : (
-                <pre className={`ai-draft ai-draft--${selected.reviewStatus}`}>{draftText(selected)}</pre>
+                <div
+                  className={`ai-draft ai-draft--markdown ai-draft--${selected.reviewStatus}`}
+                  dangerouslySetInnerHTML={{ __html: md.render(draftText(selected)) }}
+                />
               )}
+
+              {selected.outputPayload?.version === 1 && selected.outputPayload.evidence?.length ? (
+                <details className="ai-evidence">
+                  <summary>{selected.outputPayload.evidence.length} workspace evidence records</summary>
+                  <ul>
+                    {selected.outputPayload.evidence.map((row) => (
+                      <li key={row.id}><strong>{row.id}: {row.label}</strong><div>{row.value}</div></li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
 
               {canReview && selected.status === "completed" && selected.reviewStatus === "pending" ? (
                 <div className="ai-review-actions">

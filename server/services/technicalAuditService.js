@@ -1,6 +1,5 @@
-﻿import { canAccessClient } from "../../shared/tenantScope.js";
-
-const severityWeights = { critical: 18, high: 12, medium: 7, low: 3 };
+import { evaluateCrawledSite, scoreFromChecks } from "../../shared/seoAuditEngine.js";
+import { canAccessClient } from "../../shared/tenantScope.js";
 
 const mockPages = [
   {
@@ -14,6 +13,11 @@ const mockPages = [
     wordCount: 820,
     loadTimeMs: 1150,
     depth: 0,
+    hasViewport: true,
+    hasJsonLd: true,
+    schemaTypes: ["Organization"],
+    missingOpenGraph: [],
+    mixedContentUrls: [],
   },
   {
     path: "/services",
@@ -26,6 +30,10 @@ const mockPages = [
     wordCount: 260,
     loadTimeMs: 2850,
     depth: 1,
+    hasViewport: true,
+    hasJsonLd: false,
+    missingOpenGraph: ["og:image"],
+    mixedContentUrls: [],
   },
   {
     path: "/blog/old-post",
@@ -39,6 +47,10 @@ const mockPages = [
     loadTimeMs: 920,
     depth: 2,
     robotsBlocked: true,
+    hasViewport: true,
+    hasJsonLd: false,
+    missingOpenGraph: [],
+    mixedContentUrls: [],
   },
   {
     path: "/pricing",
@@ -52,6 +64,10 @@ const mockPages = [
     loadTimeMs: 1600,
     depth: 1,
     redirected: true,
+    hasViewport: true,
+    hasJsonLd: false,
+    missingOpenGraph: [],
+    mixedContentUrls: [],
   },
   {
     path: "/case-study",
@@ -66,40 +82,15 @@ const mockPages = [
     depth: 2,
     h1Count: 2,
     missingAltImages: 2,
+    hasViewport: true,
+    hasJsonLd: false,
+    missingOpenGraph: ["og:title", "og:description"],
+    mixedContentUrls: [],
   },
 ];
 
 function fullUrl(domain, path) {
   return `https://${domain}${path}`;
-}
-
-function issue(checkType, severity, description, recommendation) {
-  return { checkType, severity, description, recommendation, status: "open" };
-}
-
-function checksForPage(page, duplicateTitles, duplicateMetas) {
-  const checks = [];
-  if (page.statusCode === 0) checks.push(issue("crawl_error", "critical", page.crawlError || "URL could not be fetched.", "Confirm the URL is public, available, and permits crawling."));
-  if (page.statusCode >= 400) checks.push(issue("broken_link", "critical", `URL returns HTTP ${page.statusCode}.`, "Fix the destination URL or redirect it to a live equivalent."));
-  if (page.redirected || (page.statusCode >= 300 && page.statusCode < 400)) checks.push(issue("redirect", "medium", "URL redirects before resolving.", "Update internal links to the final destination URL."));
-  if (!page.title) checks.push(issue("missing_title", "high", "Page is missing a title tag.", "Write a unique title with the primary keyword."));
-  if (page.title?.length > 60) checks.push(issue("long_title", "low", "Page title is longer than 60 characters.", "Shorten the title while retaining its primary topic."));
-  if (duplicateTitles.has(page.title) && page.title) checks.push(issue("duplicate_title", "medium", "Page title is duplicated on multiple URLs.", "Make the title unique for this page intent."));
-  if (!page.metaDescription) checks.push(issue("missing_meta_description", "medium", "Page is missing a meta description.", "Add a concise search-result description."));
-  if (page.metaDescription?.length > 160) checks.push(issue("long_meta_description", "low", "Meta description is longer than 160 characters.", "Rewrite it as a concise search-result description."));
-  if (duplicateMetas.has(page.metaDescription) && page.metaDescription) checks.push(issue("duplicate_meta_description", "low", "Meta description is duplicated.", "Write a page-specific description."));
-  const h1Count = page.h1Count ?? (page.h1 ? 1 : 0);
-  if (!h1Count) checks.push(issue("missing_h1", "medium", "Page is missing an H1.", "Add one clear H1 that reflects page intent."));
-  if (h1Count > 1) checks.push(issue("multiple_h1", "medium", `Page contains ${h1Count} H1 headings.`, "Keep one primary H1 and demote secondary headings."));
-  if (page.statusCode === 200 && page.wordCount < 300) checks.push(issue("thin_content", "medium", "Page has low body content.", "Expand useful, intent-matched content."));
-  if (page.loadTimeMs > 2500) checks.push(issue("slow_page", "high", "Page load time is above target.", "Optimize assets, caching, and render-blocking resources."));
-  if (page.isIndexable === false) checks.push(issue("noindex", "high", "Page is not indexable.", "Confirm noindex is intentional or remove it."));
-  if (page.statusCode === 200 && !page.canonicalUrl) checks.push(issue("missing_canonical", "low", "Page does not declare a canonical URL.", "Add a self-referencing canonical URL where appropriate."));
-  if (page.canonicalUrl?.includes("?")) checks.push(issue("canonical_problem", "medium", "Canonical URL contains tracking/query parameters.", "Point canonical to the clean preferred URL."));
-  if (page.missingAltImages > 0) checks.push(issue("image_alt_issue", "low", `${page.missingAltImages} image${page.missingAltImages === 1 ? " is" : "s are"} missing alt text.`, "Add descriptive alt text to meaningful content images."));
-  if (page.sitemapIncluded === false) checks.push(issue("sitemap_gap", "low", "URL is missing from the XML sitemap.", "Add indexable canonical pages to the XML sitemap."));
-  if (page.robotsBlocked) checks.push(issue("robots_block", "medium", "Robots rules may block discovery of this URL.", "Review robots.txt rules for this path."));
-  return checks;
 }
 
 function toSeoIssue(check, url) {
@@ -111,14 +102,25 @@ function toSeoIssue(check, url) {
   };
 }
 
-function scoreFromChecks(checks) {
-  const penalty = checks.reduce((total, check) => total + (severityWeights[check.severity] ?? 4), 0);
-  return Math.max(0, Math.min(100, 100 - penalty));
+function toUrlSignals(page) {
+  return {
+    h2s: page.h2s ?? [],
+    h3s: page.h3s ?? [],
+    bodySnippet: page.bodySnippet ?? "",
+    schemaTypes: page.schemaTypes ?? [],
+    internalLinksOut: page.internalLinksOut ?? [],
+    hasViewport: page.hasViewport ?? null,
+    hasJsonLd: page.hasJsonLd ?? null,
+    missingOpenGraph: page.missingOpenGraph ?? [],
+    mixedContentUrls: page.mixedContentUrls ?? [],
+    redirectChain: page.redirectChain ?? [],
+  };
 }
 
 function summarizeRun(run) {
   const urls = run.crawledUrls ?? [];
   const checks = urls.flatMap((url) => url.checks ?? []);
+  const openChecks = checks.filter((check) => check.status !== "resolved" && check.status !== "pass" && check.severity !== "info");
   return {
     id: run.id,
     status: run.status,
@@ -126,13 +128,15 @@ function summarizeRun(run) {
     completedAt: run.completedAt,
     totalUrls: run.totalUrls,
     source: run.source,
-    score: run.status === "completed" ? scoreFromChecks(checks) : null,
+    errorMessage: run.errorMessage ?? null,
+    diagnostics: run.diagnostics ?? null,
+    score: run.status === "completed" ? scoreFromChecks(openChecks) : null,
     checks: {
-      total: checks.length,
-      critical: checks.filter((check) => check.severity === "critical").length,
-      high: checks.filter((check) => check.severity === "high").length,
-      medium: checks.filter((check) => check.severity === "medium").length,
-      low: checks.filter((check) => check.severity === "low").length,
+      total: openChecks.length,
+      critical: openChecks.filter((check) => check.severity === "critical").length,
+      high: openChecks.filter((check) => check.severity === "high").length,
+      medium: openChecks.filter((check) => check.severity === "medium").length,
+      low: openChecks.filter((check) => check.severity === "low").length,
     },
   };
 }
@@ -153,19 +157,12 @@ export class TechnicalAuditService {
   }
 
   buildMockCrawl(domain) {
-    const titleCounts = new Map();
-    const metaCounts = new Map();
-    mockPages.forEach((page) => {
-      titleCounts.set(page.title, (titleCounts.get(page.title) ?? 0) + 1);
-      metaCounts.set(page.metaDescription, (metaCounts.get(page.metaDescription) ?? 0) + 1);
-    });
-    const duplicateTitles = new Set([...titleCounts.entries()].filter(([, count]) => count > 1).map(([title]) => title));
-    const duplicateMetas = new Set([...metaCounts.entries()].filter(([, count]) => count > 1).map(([meta]) => meta));
-
-    return mockPages.map((page) => {
-      const url = fullUrl(domain, page.path);
-      return { ...page, url, checks: checksForPage(page, duplicateTitles, duplicateMetas) };
-    });
+    const pages = mockPages.map((page) => ({
+      ...page,
+      url: fullUrl(domain, page.path),
+      canonicalUrl: page.canonicalUrl?.startsWith("/") ? fullUrl(domain, page.canonicalUrl) : page.canonicalUrl,
+    }));
+    return evaluateCrawledSite({ pages });
   }
 
   async runAudit(user, websiteId) {
@@ -185,7 +182,7 @@ export class TechnicalAuditService {
         await this.auditDispatcher.dispatch(job);
         return { crawlRun, summary: summarizeRun(crawlRun), comparison: null, queued: true };
       } catch (error) {
-        await this.repository.failCrawlRun(crawlRun.id);
+        await this.repository.failCrawlRun(crawlRun.id, error.message);
         throw error;
       }
     }
@@ -198,30 +195,34 @@ export class TechnicalAuditService {
     if (!website) throw new Error("Website not found for audit job");
 
     try {
-      const pages = this.siteCrawler ? await this.siteCrawler.crawl(website.domain) : this.buildMockCrawl(website.domain);
-      const titleCounts = new Map();
-      const metaCounts = new Map();
-      pages.forEach((page) => {
-        if (page.title) titleCounts.set(page.title, (titleCounts.get(page.title) ?? 0) + 1);
-        if (page.metaDescription) metaCounts.set(page.metaDescription, (metaCounts.get(page.metaDescription) ?? 0) + 1);
-      });
-      const duplicateTitles = new Set([...titleCounts].filter(([, count]) => count > 1).map(([value]) => value));
-      const duplicateMetas = new Set([...metaCounts].filter(([, count]) => count > 1).map(([value]) => value));
-      const crawledUrls = pages.map((page) => ({ ...page, checks: page.checks ?? checksForPage(page, duplicateTitles, duplicateMetas) }));
-      const allChecks = crawledUrls.flatMap((url) => url.checks.map((check) => ({ ...check, affectedUrl: url.url })));
-      const score = scoreFromChecks(allChecks);
+      let evaluated;
+      if (this.siteCrawler) {
+        const crawlResult = typeof this.siteCrawler.crawlSite === "function"
+          ? await this.siteCrawler.crawlSite(website.domain)
+          : { pages: await this.siteCrawler.crawl(website.domain) };
+        evaluated = evaluateCrawledSite(crawlResult);
+      } else {
+        evaluated = this.buildMockCrawl(website.domain);
+      }
+
+      const crawledUrls = evaluated.pages.map((page) => ({
+        ...page,
+        signals: toUrlSignals(page),
+      }));
+
       const { crawlRun, seoAudit } = await this.repository.completeCrawlRun({
         crawlRunId: job.crawlRunId,
         websiteId: job.websiteId,
-        overallScore: score,
+        overallScore: evaluated.score,
         triggeredBy: job.triggeredBy,
         crawledUrls,
-        issues: allChecks.map((check) => toSeoIssue(check, check.affectedUrl)),
+        issues: evaluated.allChecks.map((check) => toSeoIssue(check, check.affectedUrl)),
+        diagnostics: evaluated.diagnostics,
       });
       const comparison = user ? await this.compareLatest(user, job.websiteId, crawlRun.id) : null;
       return { crawlRun, seoAudit, summary: summarizeRun(crawlRun), comparison, queued: false };
     } catch (error) {
-      await this.repository.failCrawlRun(job.crawlRunId);
+      await this.repository.failCrawlRun(job.crawlRunId, error.message);
       throw error;
     }
   }
@@ -239,7 +240,7 @@ export class TechnicalAuditService {
     return { run, summary: summarizeRun(run), comparison: await this.compareLatest(user, run.websiteId, run.id) };
   }
 
-  async compareLatest(user, websiteId, currentRunId = null) {
+  async compareLatest(_user, websiteId, currentRunId = null) {
     const runs = (await this.repository.listCrawlRuns(websiteId)).filter((run) => run.status === "completed");
     const current = currentRunId ? runs.find((run) => run.id === currentRunId) : runs[0];
     const previous = runs.find((run) => run.id !== current?.id) ?? null;

@@ -1,3 +1,5 @@
+import { exportKeywordsCsv, parseKeywordCsv } from "../../shared/csv.js";
+import { generateSmartKeywordIdeas } from "../../shared/seoIntelligenceEngine.js";
 import { canAccessClient } from "../../shared/tenantScope.js";
 
 const csvColumns = [
@@ -109,31 +111,12 @@ function generateRankings(keyword, days) {
   });
 }
 
-function parseKeywordImport(csv) {
-  const rows = String(csv ?? "").replace(/^\uFEFF/, "").trim().split(/\r?\n/).map((row) => row.trim()).filter(Boolean);
-  if (!rows.length) return [];
-  const headers = rows[0].split(",").map((header) => header.trim().toLowerCase());
-  if (!headers.includes("keyword")) {
-    return rows.map((row) => ({ keyword: row.split(",")[0].trim() }));
-  }
-  return rows.slice(1).map((row) => {
-    const values = row.split(",").map((value) => value.trim());
-    return Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ""]));
-  }).filter((row) => row.keyword);
-}
-
 function keywordIdentity(input) {
   return [
     String(input.keyword ?? "").trim().toLowerCase(),
     String(input.location ?? "").trim().toLowerCase(),
     String(input.device || "desktop").trim().toLowerCase(),
   ].join("|");
-}
-
-function escapeCsv(value) {
-  if (value === null || value === undefined) return "";
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 export class KeywordService {
@@ -202,54 +185,49 @@ export class KeywordService {
   }
 
   generateKeywordIdeas(seed, location = "") {
-    const base = String(seed ?? "").trim().toLowerCase();
-    if (!base) return { ideas: [] };
-    const patterns = [
-      [base, "commercial"],
-      [`what is ${base}`, "informational"],
-      [`${base} services`, "commercial"],
-      [`best ${base} company`, "commercial"],
-      [`${base} near me`, "transactional"],
-      [`${base} pricing`, "transactional"],
-      [`${base} vs alternatives`, "commercial"],
-      [`how to choose ${base}`, "informational"],
-      [location ? `${location} ${base}` : `${base} local`, "transactional"],
-      [`affordable ${base}`, "transactional"],
-    ];
-    const ideas = patterns.map(([keyword, intent], index) => {
-      const difficulty = Math.min(88, 24 + index * 6);
-      const searchVolume = Math.max(90, 1600 - index * 130);
-      return {
-        keyword,
-        intent,
-        location,
-        language: "en",
-        device: index % 2 === 0 ? "desktop" : "mobile",
-        searchVolume,
-        difficulty,
-        cpc: Math.round((1.2 + index * 0.35) * 100) / 100,
-        source: "mock_research",
-        opportunityScore: opportunityScore({ searchVolume, difficulty, intent, rankings: [] }),
-        group: index < 2 ? "seed" : index < 5 ? "related" : index < 8 ? "long-tail" : "location",
-      };
+    return generateSmartKeywordIdeas({ seed, location });
+  }
+
+  async researchKeywords(user, websiteId, seed, location = "") {
+    const website = await this.keywordRepository.findWebsiteById(websiteId);
+    assertWebsiteAccess(user, website);
+    const [crawlRun, existingKeywords] = await Promise.all([
+      this.keywordRepository.findLatestCompletedCrawl?.(websiteId) ?? Promise.resolve(null),
+      this.keywordRepository.listKeywords(websiteId, {}),
+    ]);
+    return generateSmartKeywordIdeas({
+      seed,
+      location,
+      website,
+      crawlRun,
+      existingKeywords,
     });
-    return { ideas };
   }
 
   async importKeywords(user, websiteId, payload) {
     const website = await this.keywordRepository.findWebsiteById(websiteId);
     assertWebsiteAccess(user, website);
-    const rows = typeof payload.csv === "string" ? parseKeywordImport(payload.csv) : payload.keywords ?? [];
+    let rows;
+    try {
+      rows = typeof payload.csv === "string" ? parseKeywordCsv(payload.csv) : payload.keywords ?? [];
+    } catch (parseError) {
+      const error = new Error(parseError.message || "Invalid CSV payload");
+      error.statusCode = 422;
+      throw error;
+    }
+    const existing = await this.keywordRepository.listKeywords(websiteId, {});
+    const seen = new Set(existing.map(keywordIdentity));
     const created = [];
     let skipped = 0;
     for (const row of rows) {
       const normalized = normalizeKeyword(row);
       if (!normalized.keyword) continue;
-      const existing = await this.keywordRepository.listKeywords(websiteId, {});
-      if (existing.some((keyword) => keywordIdentity(keyword) === keywordIdentity(normalized))) {
+      const identity = keywordIdentity(normalized);
+      if (seen.has(identity)) {
         skipped += 1;
         continue;
       }
+      seen.add(identity);
       created.push(withMovement(await this.keywordRepository.createKeyword(websiteId, normalized)));
     }
     return { imported: created.length, skipped, keywords: created };
@@ -257,10 +235,6 @@ export class KeywordService {
 
   async exportKeywords(user, websiteId, filters) {
     const dashboard = await this.listDashboard(user, websiteId, filters);
-    const lines = [csvColumns.join(",")];
-    for (const keyword of dashboard.keywords) {
-      lines.push(csvColumns.map((column) => escapeCsv(keyword[column])).join(","));
-    }
-    return lines.join("\n");
+    return exportKeywordsCsv(dashboard.keywords, csvColumns);
   }
 }

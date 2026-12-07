@@ -4,6 +4,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 
 import { Alert, Badge, Button, ContextSummary, Dialog, EmptyState, ErrorState, Input, PageHeader, Panel, Skeleton, StatusIndicator, Toolbar, useToast } from "../../components/ui/index.js";
 import { formatDate, formatDateTime } from "../../lib/formatDate.js";
+import { displayReportSummary } from "../../../shared/seoDisplay.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { approveReport, createReport, downloadReportPdf, fetchReport, fetchReports, generateReportPdf } from "./reportApi.js";
@@ -154,7 +155,7 @@ export function ReportsPage() {
                   : "This draft is for agency review only. Clients cannot see it until approval."}
               </Alert>
 
-              <p className="report-summary">{selected.summary}</p>
+              <p className="report-summary">{displayReportSummary(selected.summary, data.technicalHealth)}</p>
 
               <div className="report-kpis">
                 <article><span>Organic traffic</span><strong>{data.performance.trend?.length ? number(data.performance.organicTraffic) : "Not available"}</strong></article>

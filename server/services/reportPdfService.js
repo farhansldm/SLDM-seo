@@ -60,31 +60,63 @@ export function renderReportHtml(report) {
   </body></html>`;
 }
 
+const MAX_CONCURRENT_PDFS = 2;
+const PDF_TIMEOUT_MS = 30000;
+
 export class ReportPdfService {
-  constructor({ storageDir = env.REPORT_STORAGE_DIR, executablePath = env.PUPPETEER_EXECUTABLE_PATH } = {}) {
+  constructor({
+    storageDir = env.REPORT_STORAGE_DIR,
+    executablePath = env.PUPPETEER_EXECUTABLE_PATH,
+    maxConcurrent = MAX_CONCURRENT_PDFS,
+  } = {}) {
     this.storageDir = path.resolve(storageDir);
     this.executablePath = executablePath || undefined;
+    this.maxConcurrent = Math.max(1, maxConcurrent);
+    this.activeCount = 0;
+    this.waitQueue = [];
   }
 
   filePath(reportId) {
     return path.join(this.storageDir, `${reportId}.pdf`);
   }
 
+  acquireSlot() {
+    if (this.activeCount < this.maxConcurrent) {
+      this.activeCount += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => this.waitQueue.push(resolve));
+  }
+
+  releaseSlot() {
+    this.activeCount = Math.max(0, this.activeCount - 1);
+    const next = this.waitQueue.shift();
+    if (next) {
+      this.activeCount += 1;
+      next();
+    }
+  }
+
   async generate(report) {
-    await mkdir(this.storageDir, { recursive: true });
-    const browser = await puppeteer.launch({
-      headless: true,
-      executablePath: this.executablePath,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"],
-    });
+    await this.acquireSlot();
+    let browser;
     try {
+      await mkdir(this.storageDir, { recursive: true });
+      browser = await puppeteer.launch({
+        headless: true,
+        executablePath: this.executablePath,
+        timeout: PDF_TIMEOUT_MS,
+        args: ["--no-sandbox", "--disable-setuid-sandbox"],
+      });
       const page = await browser.newPage();
-      await page.setContent(renderReportHtml(report), { waitUntil: "networkidle0" });
+      page.setDefaultTimeout(PDF_TIMEOUT_MS);
+      await page.setContent(renderReportHtml(report), { waitUntil: "networkidle0", timeout: PDF_TIMEOUT_MS });
       const outputPath = this.filePath(report.id);
-      await page.pdf({ path: outputPath, format: "A4", printBackground: true, preferCSSPageSize: true });
+      await page.pdf({ path: outputPath, format: "A4", printBackground: true, preferCSSPageSize: true, timeout: PDF_TIMEOUT_MS });
       return { outputPath, pdfUrl: `/api/v1/reports/${report.id}/download` };
     } finally {
-      await browser.close();
+      if (browser) await browser.close().catch(() => {});
+      this.releaseSlot();
     }
   }
 

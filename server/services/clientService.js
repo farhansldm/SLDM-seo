@@ -1,4 +1,4 @@
-﻿import { toClientSafeRecord } from "../../shared/clientSafeData.js";
+import { toClientSafeRecord } from "../../shared/clientSafeData.js";
 import { roles } from "../../shared/permissions.js";
 import { canAccessClient, scopedClientWhere } from "../../shared/tenantScope.js";
 
@@ -30,8 +30,8 @@ export class ClientService {
     this.repository = repository;
   }
 
-  async listClients(user) {
-    const clients = await this.repository.listClients(scopedClientWhere(user));
+  async listClients(user, pagination = {}) {
+    const clients = await this.repository.listClients(scopedClientWhere(user), pagination);
     return { clients: clients.map((client) => serializeClient(client, user.role)) };
   }
 
@@ -71,6 +71,20 @@ export class ClientService {
     return { contact };
   }
 
+  async deleteContact(user, clientId, contactId) {
+    const client = await this.repository.findClientById(clientId);
+    assertClientAccess(user, client);
+    const existing = await this.repository.findContact?.(clientId, contactId);
+    if (!existing) {
+      const error = new Error("Contact not found");
+      error.statusCode = 404;
+      throw error;
+    }
+    await this.repository.deleteContact(contactId);
+    await this.repository.createActivity({ actorId: user.id, entityType: "client", entityId: clientId, action: "client.contact_deleted", metadata: { contactId } });
+    return { deleted: true };
+  }
+
   async addNote(user, clientId, note) {
     const client = await this.repository.findClientById(clientId);
     assertClientAccess(user, client);
@@ -79,12 +93,26 @@ export class ClientService {
     return { note: saved };
   }
 
+  async deleteNote(user, clientId, noteId) {
+    const client = await this.repository.findClientById(clientId);
+    assertClientAccess(user, client);
+    const existing = await this.repository.findNote?.(clientId, noteId);
+    if (!existing) {
+      const error = new Error("Note not found");
+      error.statusCode = 404;
+      throw error;
+    }
+    await this.repository.deleteNote(noteId);
+    await this.repository.createActivity({ actorId: user.id, entityType: "client", entityId: clientId, action: "client.note_deleted", metadata: { noteId } });
+    return { deleted: true };
+  }
+
   async assignUser(user, clientId, userId) {
     const client = await this.repository.findClientById(clientId);
     assertClientAccess(user, client);
     const assignee = await this.repository.findUserInAgency(userId, user.agencyId);
-    if (!assignee || ![roles.MANAGER, roles.EMPLOYEE].includes(assignee.role.name)) {
-      const error = new Error("Only agency managers and employees can be assigned");
+    if (!assignee || !assignee.isActive || ![roles.MANAGER, roles.EMPLOYEE].includes(assignee.role.name)) {
+      const error = new Error("Only active agency managers and employees can be assigned");
       error.statusCode = 422;
       throw error;
     }
@@ -96,6 +124,20 @@ export class ClientService {
     const assignment = await this.repository.assignUser(clientId, userId);
     await this.repository.createActivity({ actorId: user.id, entityType: "client", entityId: clientId, action: "client.assigned", metadata: { userId } });
     return { assignment };
+  }
+
+  async removeAssignment(user, clientId, userId) {
+    const client = await this.repository.findClientById(clientId);
+    assertClientAccess(user, client);
+    const assignment = await this.repository.findAssignment?.(clientId, userId);
+    if (!assignment) {
+      const error = new Error("Assignment not found");
+      error.statusCode = 404;
+      throw error;
+    }
+    await this.repository.removeAssignment(assignment.id);
+    await this.repository.createActivity({ actorId: user.id, entityType: "client", entityId: clientId, action: "client.unassigned", metadata: { userId } });
+    return { deleted: true };
   }
 
   async inviteTeamMember(user, input) {
@@ -110,6 +152,10 @@ export class ClientService {
       const error = new Error("A user with this email already exists");
       error.statusCode = 409;
       throw error;
+    }
+    if (input.clientId) {
+      const client = await this.repository.findClientById(input.clientId);
+      assertClientAccess(user, client);
     }
     const roleName = input.role === "manager" ? roles.MANAGER : roles.EMPLOYEE;
     const role = await this.repository.findRoleByName(roleName);
@@ -127,8 +173,6 @@ export class ClientService {
     });
     const assignedClientIds = [];
     if (input.clientId) {
-      const client = await this.repository.findClientById(input.clientId);
-      assertClientAccess(user, client);
       await this.repository.assignUser(input.clientId, member.id);
       assignedClientIds.push(input.clientId);
       await this.repository.createActivity({ actorId: user.id, entityType: "client", entityId: input.clientId, action: "client.assigned", metadata: { userId: member.id } });
@@ -139,7 +183,38 @@ export class ClientService {
         email,
         fullName: member.fullName,
         role: roleName,
+        isActive: true,
         assignedClientIds,
+      },
+    };
+  }
+
+  async setTeamMemberStatus(user, targetUserId, isActive) {
+    if (![roles.ADMIN, roles.MANAGER].includes(user.role)) {
+      const error = new Error("Insufficient permissions");
+      error.statusCode = 403;
+      throw error;
+    }
+    if (targetUserId === user.id && !isActive) {
+      const error = new Error("You cannot deactivate your own account");
+      error.statusCode = 422;
+      throw error;
+    }
+    const target = await this.repository.findUserInAgency(targetUserId, user.agencyId);
+    if (!target || ![roles.MANAGER, roles.EMPLOYEE].includes(target.role.name)) {
+      const error = new Error("Team member not found");
+      error.statusCode = 404;
+      throw error;
+    }
+    const updated = await this.repository.updateUserStatus(targetUserId, isActive);
+    return {
+      user: {
+        id: updated.id,
+        fullName: updated.fullName,
+        email: updated.email,
+        role: updated.role.name,
+        isActive: updated.isActive,
+        assignedClientIds: updated.assignments.map((assignment) => assignment.clientId),
       },
     };
   }
@@ -152,6 +227,7 @@ export class ClientService {
         fullName: member.fullName,
         email: member.email,
         role: member.role.name,
+        isActive: member.isActive ?? true,
         assignedClientIds: member.assignments.map((assignment) => assignment.clientId),
       })),
     };

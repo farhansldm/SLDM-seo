@@ -17,10 +17,17 @@ export class AuthService {
     if (!email) throw authError("Supabase user email is required", 422);
 
     const existingAuthUser = await this.userRepository.findUserBySupabaseAuthId(supabaseUser.id);
-    if (existingAuthUser) return { user: toAuthContext(existingAuthUser) };
+    if (existingAuthUser) {
+      if (!existingAuthUser.isActive) throw authError("Application profile not found or inactive", 403);
+      return { user: toAuthContext(existingAuthUser) };
+    }
     const existingEmailUser = await this.userRepository.findUserByEmail(email);
     if (existingEmailUser) {
       if (existingEmailUser.supabaseAuthId) throw authError("Email already exists in this workspace", 409);
+      if (Object.hasOwn(supabaseUser, "email_confirmed_at") && !supabaseUser.email_confirmed_at && !supabaseUser.confirmed_at) {
+        throw authError("Confirm your email address before linking this workspace account", 403);
+      }
+      if (!existingEmailUser.isActive) throw authError("Application profile not found or inactive", 403);
       const linkedUser = await this.userRepository.linkSupabaseIdentity(existingEmailUser.id, supabaseUser.id);
       return { user: toAuthContext(linkedUser) };
     }
@@ -32,6 +39,7 @@ export class AuthService {
       fullName: input.fullName,
       email,
       supabaseAuthId: supabaseUser.id,
+      emailVerifiedAt: supabaseUser.email_confirmed_at ? new Date(supabaseUser.email_confirmed_at) : null,
     });
     return { user: toAuthContext(agency.users[0]) };
   }

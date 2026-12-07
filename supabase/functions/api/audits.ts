@@ -2,6 +2,16 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { authenticate, requirePermission } from "./_shared/auth.ts";
 import { assertWebsite } from "./_shared/data.ts";
 import { body, HttpError } from "./_shared/http.ts";
+import { extractHtmlSignals } from "./_shared/htmlExtractor.js";
+import {
+  evaluateCrawledSite,
+  isUrlBlockedByRobots,
+  parseRobotsTxt,
+  parseSitemapXml,
+  scoreFromChecks,
+} from "./_shared/seoAuditEngine.js";
+import { assertPublicTarget } from "./_shared/ssrf.js";
+
 const read = [
     "website:manage_all",
     "website:manage_assigned",
@@ -9,6 +19,56 @@ const read = [
     "website:view_own_safe",
   ],
   manage = ["website:manage_all", "website:manage_assigned"];
+
+const BLOCKED_EXT = /\.(?:7z|avi|css|csv|docx?|gif|gz|ico|jpe?g|js|json|mov|mp3|mp4|pdf|png|pptx?|rar|rss|svg|tar|webp|woff2?|xlsx?|xml|zip)$/i;
+
+async function resolvePublicDns(hostname: string) {
+  const deno = (globalThis as { Deno?: { resolveDns?: (q: string, t: "A" | "AAAA") => Promise<string[]> } }).Deno;
+  if (typeof deno?.resolveDns !== "function") return null;
+  const results: string[] = [];
+  for (const recordType of ["A", "AAAA"] as const) {
+    try {
+      const ips = await deno.resolveDns(hostname, recordType);
+      if (Array.isArray(ips)) results.push(...ips);
+    } catch {
+      // Ignore missing record type when the other record family exists
+    }
+  }
+  return results;
+}
+
+async function assertPublicUrl(url: URL) {
+  const hasDenoDns = typeof (globalThis as { Deno?: { resolveDns?: unknown } }).Deno?.resolveDns === "function";
+  try {
+    await assertPublicTarget(
+      url,
+      hasDenoDns
+        ? async (hostname) => {
+            const resolved = await resolvePublicDns(hostname);
+            return resolved && resolved.length ? resolved : [];
+          }
+        : undefined,
+    );
+  } catch (error) {
+    throw new HttpError(422, error instanceof Error ? error.message : "Private network websites cannot be audited");
+  }
+}
+
+function summarize(crawlRun: { checks: any[]; diagnostics?: any }) {
+  const openChecks = (crawlRun.checks ?? []).filter((check) => check.status === "open" && check.severity !== "info");
+  const counts = {
+    total: openChecks.length,
+    critical: openChecks.filter((check) => check.severity === "critical").length,
+    high: openChecks.filter((check) => check.severity === "high").length,
+    medium: openChecks.filter((check) => check.severity === "medium").length,
+    low: openChecks.filter((check) => check.severity === "low").length,
+  };
+  const score = openChecks.length === (crawlRun.checks ?? []).filter((c) => c.status === "open").length && crawlRun.diagnostics?.score != null
+    ? Number(crawlRun.diagnostics.score)
+    : scoreFromChecks(openChecks);
+  return { score, checks: counts };
+}
+
 async function run(db: SupabaseClient, id: string) {
   const { data, error } = await db
     .from("CrawlRun")
@@ -38,64 +98,231 @@ async function run(db: SupabaseClient, id: string) {
   };
 }
 
-function summarize(crawlRun: Awaited<ReturnType<typeof run>>) {
-  const openChecks = crawlRun.checks.filter((check) => check.status === "open");
-  const checks = {
-    total: openChecks.length,
-    critical: openChecks.filter((check) => check.severity === "critical").length,
-    high: openChecks.filter((check) => check.severity === "high").length,
-    medium: openChecks.filter((check) => check.severity === "medium").length,
-    low: openChecks.filter((check) => check.severity === "low").length,
+function buildComparison(runs: any[]) {
+  const completed = runs.filter((item) => item.status === "completed");
+  if (completed.length < 2) return null;
+  const current = summarize(completed[0]);
+  const previous = summarize(completed[1]);
+  return {
+    previousRunId: completed[1].id,
+    scoreDelta: current.score - previous.score,
+    issueDelta: current.checks.total - previous.checks.total,
+    criticalDelta: current.checks.critical - previous.checks.critical,
   };
-  const penalty = checks.critical * 20 + checks.high * 10 + checks.medium * 4 + checks.low;
-  return { score: Math.max(0, 100 - penalty), checks };
 }
 
-function targetUrl(domain: string) {
-  const url = new URL(/^https?:\/\//i.test(domain) ? domain : `https://${domain}`);
-  const hostname = url.hostname.toLowerCase();
-  if (
-    hostname === "localhost" ||
-    hostname.endsWith(".local") ||
-    /^127\./.test(hostname) ||
-    /^10\./.test(hostname) ||
-    /^192\.168\./.test(hostname) ||
-    /^169\.254\./.test(hostname) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) ||
-    hostname === "::1"
-  ) throw new HttpError(422, "Private network websites cannot be audited");
+function startingUrl(domain: string) {
+  const trimmed = domain.trim();
+  const url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+  url.pathname = url.pathname || "/";
+  url.hash = "";
   return url;
 }
 
-function matchContent(html: string, pattern: RegExp) {
-  return html.match(pattern)?.[1]?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() ?? null;
-}
-
-async function readHomepage(response: Response) {
-  const maxBytes = 2_000_000;
+async function readBodyCapped(response: Response, maxBytes = 2_000_000) {
   if (Number(response.headers.get("content-length")) > maxBytes) {
     await response.body?.cancel();
     throw new HttpError(422, "Website response is too large to audit safely");
   }
-  const reader = response.body?.getReader();
-  if (!reader) return "";
+  const reader = response.body?.getReader?.();
+  if (!reader) return await response.text();
   const decoder = new TextDecoder();
-  let bytes = 0, html = "";
+  let bytes = 0;
+  let text = "";
   try {
     while (true) {
       const chunk = await reader.read();
-      if (chunk.done) return html + decoder.decode();
+      if (chunk.done) return text + decoder.decode();
       bytes += chunk.value.byteLength;
       if (bytes > maxBytes) {
         await reader.cancel();
         throw new HttpError(422, "Website response is too large to audit safely");
       }
-      html += decoder.decode(chunk.value, { stream: true });
+      text += decoder.decode(chunk.value, { stream: true });
     }
   } finally {
     reader.releaseLock();
   }
 }
+
+async function fetchPublicWithRedirects(initialUrl: URL, maxRedirects = 5) {
+  let current = initialUrl;
+  const redirectChain: string[] = [];
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    await assertPublicUrl(current);
+    const response = await fetch(current.href, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(8_000),
+      headers: { "User-Agent": "SLDM-SEO-Audit/1.0" },
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("location");
+      await response.body?.cancel();
+      if (!location) return { response, redirectChain, finalUrl: current.href };
+      const next = new URL(location, current);
+      if (hop === maxRedirects) throw new HttpError(422, "Too many redirects while auditing website");
+      redirectChain.push(next.href);
+      current = next;
+      continue;
+    }
+    return { response, redirectChain, finalUrl: response.url || current.href };
+  }
+  throw new HttpError(422, "Redirect limit exceeded");
+}
+
+function normalizeInternalLink(rawHref: string, baseUrl: string, origin: string) {
+  if (!rawHref || rawHref.startsWith("#") || /^(?:mailto|tel|javascript|data):/i.test(rawHref)) return null;
+  try {
+    const parsed = new URL(rawHref, baseUrl);
+    parsed.hash = "";
+    if (parsed.origin !== origin || BLOCKED_EXT.test(parsed.pathname)) return null;
+    for (const k of [...parsed.searchParams.keys()]) {
+      if (/^(?:utm_|gclid|fbclid)/i.test(k)) parsed.searchParams.delete(k);
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+async function crawlSiteEdge(domain: string, maxPages = 8) {
+  const start = startingUrl(domain);
+  await assertPublicUrl(start);
+
+  // Crawl homepage first so single-mock Response tests succeed without exhausting body stream early.
+  let rootFetch;
+  const t0 = performance.now();
+  try {
+    rootFetch = await fetchPublicWithRedirects(start);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(422, "The website could not be reached. Confirm the homepage is accessible over HTTPS.");
+  }
+
+  let rootHtml = "";
+  try {
+    rootHtml = await readBodyCapped(rootFetch.response);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(422, "Could not read homepage HTML response.");
+  }
+  const rootLoadMs = Math.round(performance.now() - t0);
+  const effectiveOrigin = new URL(rootFetch.finalUrl || start.href).origin;
+
+  let robots = parseRobotsTxt("");
+  try {
+    const robotsRes = await fetchPublicWithRedirects(new URL("/robots.txt", effectiveOrigin));
+    if (robotsRes.response.ok) {
+      const txt = await readBodyCapped(robotsRes.response, 200_000).catch(() => "");
+      if (txt && !/^<!doctype|<html/i.test(txt.trim())) robots = parseRobotsTxt(txt);
+    }
+  } catch {
+    // Non-fatal if robots.txt is missing or unreachable
+  }
+
+  const sitemapUrls = new Set<string>();
+  const sitemapCandidates = robots.sitemaps.length ? robots.sitemaps.slice(0, 2) : [`${effectiveOrigin}/sitemap.xml`];
+  for (const smUrl of sitemapCandidates) {
+    try {
+      const parsedSm = new URL(smUrl);
+      if (parsedSm.origin !== effectiveOrigin) continue;
+      const smRes = await fetchPublicWithRedirects(parsedSm);
+      if (!smRes.response.ok) continue;
+      const xml = await readBodyCapped(smRes.response, 1_000_000).catch(() => "");
+      if (xml && /<urlset|<sitemapindex/i.test(xml)) {
+        const parsed = parseSitemapXml(xml);
+        parsed.urls.slice(0, 100).forEach((u) => sitemapUrls.add(u));
+      }
+    } catch {
+      // Non-fatal sitemap failure
+    }
+  }
+
+  const rootSignals = extractHtmlSignals(rootHtml, {
+    requestedUrl: start.href,
+    finalUrl: rootFetch.finalUrl,
+    statusCode: rootFetch.response.status,
+    xRobotsTag: rootFetch.response.headers?.get?.("x-robots-tag") ?? "",
+    loadTimeMs: rootLoadMs,
+    depth: 0,
+    redirectChain: rootFetch.redirectChain,
+    redirected: rootFetch.redirectChain.length > 0 || rootFetch.finalUrl !== start.href,
+    sitemapUrls,
+  });
+  rootSignals.robotsBlocked = isUrlBlockedByRobots(rootSignals.url, robots);
+
+  const pages = [rootSignals];
+  const visited = new Set([start.href, rootSignals.url]);
+  const queue: { url: string; depth: number }[] = [];
+
+  for (const href of rootSignals.links) {
+    const norm = normalizeInternalLink(href, rootSignals.url, effectiveOrigin);
+    if (norm && !visited.has(norm) && !queue.some((q) => q.url === norm)) {
+      queue.push({ url: norm, depth: 1 });
+    }
+  }
+
+  while (queue.length && pages.length < maxPages) {
+    const next = queue.shift()!;
+    if (visited.has(next.url)) continue;
+    visited.add(next.url);
+    try {
+      const started = performance.now();
+      const fetched = await fetchPublicWithRedirects(new URL(next.url));
+      const ctype = fetched.response.headers?.get?.("content-type") ?? "";
+      const body = /html|text|^\s*$/i.test(ctype) ? await readBodyCapped(fetched.response).catch(() => "") : "";
+      const loadMs = Math.round(performance.now() - started);
+      const signals = extractHtmlSignals(body, {
+        requestedUrl: next.url,
+        finalUrl: fetched.finalUrl,
+        statusCode: fetched.response.status,
+        xRobotsTag: fetched.response.headers?.get?.("x-robots-tag") ?? "",
+        loadTimeMs: loadMs,
+        depth: next.depth,
+        redirectChain: fetched.redirectChain,
+        redirected: fetched.redirectChain.length > 0 || fetched.finalUrl !== next.url,
+        sitemapUrls,
+      });
+      signals.robotsBlocked = isUrlBlockedByRobots(signals.url, robots);
+      pages.push(signals);
+      visited.add(signals.url);
+    } catch {
+      pages.push({
+        url: next.url,
+        statusCode: 0,
+        title: "",
+        metaDescription: "",
+        h1: "",
+        h1Count: 0,
+        h2s: [],
+        h3s: [],
+        headingHierarchySkipped: false,
+        canonicalUrl: null,
+        isIndexable: false,
+        wordCount: 0,
+        bodySnippet: "",
+        loadTimeMs: 0,
+        depth: next.depth,
+        redirected: false,
+        redirectChain: [],
+        missingAltImages: 0,
+        missingAltSrcs: [],
+        hasViewport: false,
+        hasJsonLd: false,
+        invalidJsonLdCount: 0,
+        schemaTypes: [],
+        missingOpenGraph: [],
+        mixedContentUrls: [],
+        robotsBlocked: isUrlBlockedByRobots(next.url, robots),
+        sitemapIncluded: sitemapUrls.size ? sitemapUrls.has(next.url) : null,
+        links: [],
+      });
+    }
+  }
+
+  return { pages, robots, sitemapUrls, brokenLinkMap: new Map(), pageSpeed: null };
+}
+
 export async function auditRoutes(
   req: Request,
   path: string,
@@ -113,13 +340,15 @@ export async function auditRoutes(
         .from("CrawlRun")
         .select("*")
         .eq("websiteId", w.id)
-        .order("startedAt", { ascending: false });
+        .order("startedAt", { ascending: false })
+        .limit(20);
       if (error) throw error;
       const detailedRuns = await Promise.all((data ?? []).map((item) => run(db, item.id)));
       return {
         status: 200,
         payload: {
           runs: detailedRuns.map((item) => ({ ...item, ...summarize(item) })),
+          comparison: buildComparison(detailedRuns),
         },
       };
     }
@@ -141,77 +370,120 @@ export async function auditRoutes(
       const { error } = await db.from("CrawlRun").insert(record);
       if (error) throw error;
       try {
-        const url = targetUrl(w.domain);
-        const startedAt = performance.now();
-        let response: Response, html: string;
-        try {
-          response = await fetch(url, {
-            redirect: "follow",
-            signal: AbortSignal.timeout(12_000),
-            headers: { "User-Agent": "SLDM-SEO-Audit/1.0" },
+        const crawlResult = await crawlSiteEdge(w.domain, 8);
+        const evaluated = evaluateCrawledSite(crawlResult);
+
+        const urlRows: any[] = [];
+        const checkRows: any[] = [];
+
+        for (const page of evaluated.pages) {
+          const urlId = crypto.randomUUID();
+          urlRows.push({
+            id: urlId,
+            crawlRunId: id,
+            websiteId: w.id,
+            url: page.url,
+            statusCode: page.statusCode ?? null,
+            title: page.title || null,
+            metaDescription: page.metaDescription || null,
+            h1: page.h1 || null,
+            canonicalUrl: page.canonicalUrl || null,
+            isIndexable: Boolean(page.isIndexable),
+            wordCount: page.wordCount ?? 0,
+            loadTimeMs: page.loadTimeMs ?? null,
+            depth: page.depth ?? 0,
+            signals: {
+              h1Count: page.h1Count ?? 0,
+              h2s: page.h2s ?? [],
+              h3s: page.h3s ?? [],
+              headingHierarchySkipped: Boolean(page.headingHierarchySkipped),
+              hasViewport: Boolean(page.hasViewport),
+              hasJsonLd: Boolean(page.hasJsonLd),
+              schemaTypes: page.schemaTypes ?? [],
+              missingOpenGraph: page.missingOpenGraph ?? [],
+              textToHtmlRatio: page.textToHtmlRatio ?? null,
+              bodySnippet: page.bodySnippet ?? "",
+            },
           });
-          html = await readHomepage(response);
-        } catch (error) {
-          if (error instanceof HttpError) throw error;
-          throw new HttpError(422, "The website could not be reached. Confirm the homepage is accessible over HTTPS.");
+
+          const pageChecks = page.checks ?? [];
+          for (const check of pageChecks) {
+            checkRows.push({
+              id: crypto.randomUUID(),
+              crawlRunId: id,
+              crawledUrlId: urlId,
+              status: check.severity === "info" ? "pass" : "open",
+              checkType: check.checkType,
+              severity: check.severity,
+              description: check.description,
+              recommendation: check.recommendation,
+            });
+          }
         }
-        const title = matchContent(html, /<title[^>]*>([\s\S]*?)<\/title>/i);
-        const metaDescription = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i)?.[1]
-          ?? html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i)?.[1]
-          ?? null;
-        const h1 = matchContent(html, /<h1[^>]*>([\s\S]*?)<\/h1>/i);
-        const canonicalUrl = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']*)["']/i)?.[1] ?? null;
-        const noindex = /<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(html);
-        const urlId = crypto.randomUUID();
-        const loadTimeMs = Math.round(performance.now() - startedAt);
-        const { error: urlError } = await db.from("CrawledUrl").insert({
-          id: urlId,
-          crawlRunId: id,
-          websiteId: w.id,
-          url: response.url,
-          statusCode: response.status,
-          title,
-          metaDescription,
-          h1,
-          canonicalUrl,
-          isIndexable: response.ok && !noindex,
-          wordCount: html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/gi, " ").trim().split(/\s+/).filter(Boolean).length,
-          loadTimeMs,
-          depth: 0,
-        });
-        if (urlError) throw urlError;
-        const observed = [
-          { checkType: "http_status", pass: response.ok, severity: "critical", description: `Homepage returned HTTP ${response.status}`, recommendation: "Restore a successful 2xx response." },
-          { checkType: "title", pass: Boolean(title), severity: "high", description: title ? `Title: ${title}` : "Homepage title is missing", recommendation: "Add a unique, descriptive title element." },
-          { checkType: "meta_description", pass: Boolean(metaDescription), severity: "medium", description: metaDescription ? `Meta description: ${metaDescription}` : "Meta description is missing", recommendation: "Add a concise description aligned to search intent." },
-          { checkType: "h1", pass: Boolean(h1), severity: "medium", description: h1 ? `H1: ${h1}` : "Homepage H1 is missing", recommendation: "Add one clear primary heading." },
-          { checkType: "load_time", pass: true, severity: "low", description: `Homepage loaded in ${loadTimeMs} ms`, recommendation: "Keep the page responsive for searchers." },
-          { checkType: "noindex", pass: !noindex, severity: "critical", description: noindex ? "Homepage is marked noindex" : "Homepage is indexable", recommendation: "Remove noindex if this page should appear in search." },
-        ];
-        const checks = observed.map((check) => ({
-          id: crypto.randomUUID(),
-          crawlRunId: id,
-          crawledUrlId: urlId,
-          status: check.pass ? "pass" : "open",
-          checkType: check.checkType,
-          severity: check.pass ? "info" : check.severity,
-          description: check.description,
-          recommendation: check.pass ? "Checked during the crawl." : check.recommendation,
-        }));
-        if (checks.length) {
-          const { error: checkError } = await db.from("TechnicalCheck").insert(checks);
+
+        if (urlRows.length) {
+          const { error: urlError } = await db.from("CrawledUrl").insert(urlRows);
+          if (urlError) throw urlError;
+        }
+        if (checkRows.length) {
+          const { error: checkError } = await db.from("TechnicalCheck").insert(checkRows);
           if (checkError) throw checkError;
         }
+
         const completedAt = new Date().toISOString();
-        const { error: runError } = await db.from("CrawlRun").update({ status: "completed", completedAt, totalUrls: 1 }).eq("id", id);
+        const { error: runError } = await db
+          .from("CrawlRun")
+          .update({
+            status: "completed",
+            completedAt,
+            totalUrls: urlRows.length,
+            diagnostics: { ...evaluated.diagnostics, score: evaluated.score },
+          })
+          .eq("id", id);
         if (runError) throw runError;
+
         const createdRun = await run(db, id);
-        const summary = summarize(createdRun);
-        const { error: websiteError } = await db.from("Website").update({ lastAuditAt: completedAt, seoScore: summary.score }).eq("id", w.id);
+        const summary = {
+          score: evaluated.score,
+          checks: {
+            total: checkRows.filter((c) => c.status === "open" && c.severity !== "info").length,
+            critical: checkRows.filter((c) => c.status === "open" && c.severity === "critical").length,
+            high: checkRows.filter((c) => c.status === "open" && c.severity === "high").length,
+            medium: checkRows.filter((c) => c.status === "open" && c.severity === "medium").length,
+            low: checkRows.filter((c) => c.status === "open" && c.severity === "low").length,
+          },
+        };
+        const { error: websiteError } = await db
+          .from("Website")
+          .update({ lastAuditAt: completedAt, seoScore: evaluated.score })
+          .eq("id", w.id);
         if (websiteError) throw websiteError;
-        return { status: 200, payload: { run: createdRun, summary, comparison: null } };
+
+        const { data: recentRuns } = await db
+          .from("CrawlRun")
+          .select("*")
+          .eq("websiteId", w.id)
+          .order("startedAt", { ascending: false })
+          .limit(5);
+        const hydratedRecent = recentRuns?.length ? await Promise.all(recentRuns.map((item) => run(db, item.id))) : [];
+
+        return {
+          status: 200,
+          payload: {
+            run: createdRun,
+            summary,
+            comparison: buildComparison(hydratedRecent),
+          },
+        };
       } catch (crawlError) {
-        await db.from("CrawlRun").update({ status: "failed", completedAt: new Date().toISOString() }).eq("id", id);
+        await db
+          .from("CrawlRun")
+          .update({
+            status: "failed",
+            completedAt: new Date().toISOString(),
+            errorMessage: crawlError instanceof Error ? crawlError.message.slice(0, 500) : "Crawl failed",
+          })
+          .eq("id", id);
         throw crawlError;
       }
     }
@@ -264,9 +536,9 @@ export async function auditRoutes(
           clientId: w.clientId,
           websiteId: w.id,
           createdBy: user.id,
-          title: check.description ?? `Resolve ${check.checkType}`,
-          category: "technical_seo",
-          priority: ["critical", "high"].includes(check.severity) ? "high" : ["medium", "low"].includes(check.severity) ? check.severity : "medium",
+          title: `${check.checkType}: ${check.description}`,
+          category: "technical",
+          priority: ["critical", "high"].includes(check.severity) ? "high" : check.severity ?? "medium",
           status: "todo",
         })
         .select("*")

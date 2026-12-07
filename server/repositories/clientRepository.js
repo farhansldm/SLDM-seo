@@ -1,4 +1,4 @@
-﻿import { roles } from "../../shared/permissions.js";
+import { roles } from "../../shared/permissions.js";
 import { prisma } from "../db/prisma.js";
 
 const clientInclude = {
@@ -13,8 +13,8 @@ export class PrismaClientRepository {
     this.client = client;
   }
 
-  listClients(where) {
-    return this.client.client.findMany({ where, include: clientInclude, orderBy: { companyName: "asc" } });
+  listClients(where, { take = 100, skip = 0 } = {}) {
+    return this.client.client.findMany({ where, include: clientInclude, orderBy: { companyName: "asc" }, take, skip });
   }
 
   findClientById(id) {
@@ -37,8 +37,24 @@ export class PrismaClientRepository {
     return this.client.clientContact.create({ data: { ...data, clientId } });
   }
 
+  findContact(clientId, contactId) {
+    return this.client.clientContact.findFirst({ where: { id: contactId, clientId } });
+  }
+
+  deleteContact(contactId) {
+    return this.client.clientContact.delete({ where: { id: contactId } });
+  }
+
   createNote(clientId, authorId, note) {
     return this.client.clientNote.create({ data: { clientId, authorId, note } });
+  }
+
+  findNote(clientId, noteId) {
+    return this.client.clientNote.findFirst({ where: { id: noteId, clientId } });
+  }
+
+  deleteNote(noteId) {
+    return this.client.clientNote.delete({ where: { id: noteId } });
   }
 
   findUserInAgency(userId, agencyId) {
@@ -47,6 +63,14 @@ export class PrismaClientRepository {
 
   assignUser(clientId, userId) {
     return this.client.clientAssignment.create({ data: { clientId, userId } });
+  }
+
+  findAssignment(clientId, userId) {
+    return this.client.clientAssignment.findFirst({ where: { clientId, userId } });
+  }
+
+  removeAssignment(assignmentId) {
+    return this.client.clientAssignment.delete({ where: { id: assignmentId } });
   }
 
   findUserByEmail(email) {
@@ -61,11 +85,20 @@ export class PrismaClientRepository {
     return this.client.user.create({ data, include: { role: true, assignments: true } });
   }
 
-  listAssignableUsers(agencyId) {
+  updateUserStatus(userId, isActive) {
+    return this.client.user.update({ where: { id: userId }, data: { isActive }, include: { role: true, assignments: true } });
+  }
+
+  listAssignableUsers(agencyId, includeInactive = false) {
     return this.client.user.findMany({
-      where: { agencyId, isActive: true, role: { name: { in: [roles.MANAGER, roles.EMPLOYEE] } } },
+      where: {
+        agencyId,
+        ...(includeInactive ? {} : { isActive: true }),
+        role: { name: { in: [roles.MANAGER, roles.EMPLOYEE] } },
+      },
       include: { role: true, assignments: true },
       orderBy: [{ fullName: "asc" }, { email: "asc" }],
+      take: 200,
     });
   }
 

@@ -15,7 +15,7 @@ import { createReportRouter } from "./routes/reports.js";
 import { createAiRouter } from "./routes/ai.js";
 import { env } from "./config/env.js";
 import { attachRequestId, sendError } from "./http/errors.js";
-import { corsOptions, securityHeaders } from "./middleware/security.js";
+import { apiSecurityHeaders, corsOptions, enforceHttps, spaSecurityHeaders } from "./middleware/security.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDirectory = path.join(projectRoot, "dist");
@@ -26,9 +26,12 @@ export function createApp(options = {}) {
   app.disable("x-powered-by");
   if (env.TRUST_PROXY) app.set("trust proxy", 1);
   app.use(attachRequestId);
-  app.use(securityHeaders);
-  app.use(cors(corsOptions()));
-  app.use(express.json({ limit: env.JSON_BODY_LIMIT }));
+  app.use(enforceHttps);
+
+  app.use("/api", apiSecurityHeaders);
+  app.use("/api", cors(corsOptions()));
+  app.use("/api", express.json({ limit: env.JSON_BODY_LIMIT }));
+
   app.use("/api/v1", healthRouter);
   app.use("/api/v1/auth", createAuthRouter(options));
   app.use("/api/v1", createClientRouter(options));
@@ -45,11 +48,13 @@ export function createApp(options = {}) {
   });
 
   if (env.NODE_ENV === "production") {
+    app.use(spaSecurityHeaders);
     app.use(express.static(distDirectory, { index: false, maxAge: "1h" }));
     app.get("/{*splat}", (_req, res) => {
       res.sendFile(path.join(distDirectory, "index.html"));
     });
   } else {
+    app.use(apiSecurityHeaders);
     app.use((req, res) => {
       res.status(404).json({ error: "Not found", path: req.path });
     });

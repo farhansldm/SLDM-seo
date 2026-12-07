@@ -1,4 +1,4 @@
-﻿import { prisma } from "../db/prisma.js";
+import { prisma } from "../db/prisma.js";
 
 const keywordInclude = {
   group: true,
@@ -55,9 +55,20 @@ export class PrismaKeywordRepository {
   }
 
   async replaceRankings(keywordId, rankings) {
-    await this.client.keywordRanking.deleteMany({ where: { keywordId } });
+    const onlyMock = rankings.length > 0 && rankings.every((ranking) => ranking.source === "mock");
+    await this.client.keywordRanking.deleteMany({
+      where: onlyMock ? { keywordId, source: "mock" } : { keywordId },
+    });
     if (!rankings.length) return [];
     await this.client.keywordRanking.createMany({ data: rankings.map((ranking) => ({ ...ranking, keywordId })) });
     return this.client.keywordRanking.findMany({ where: { keywordId }, orderBy: { recordedAt: "asc" } });
+  }
+
+  findLatestCompletedCrawl(websiteId) {
+    return this.client.crawlRun.findFirst({
+      where: { websiteId, status: "completed" },
+      orderBy: [{ completedAt: "desc" }, { startedAt: "desc" }],
+      include: { crawledUrls: { include: { checks: true } } },
+    });
   }
 }

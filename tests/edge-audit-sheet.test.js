@@ -3,9 +3,11 @@ import { parseKeywordCsv } from "../supabase/functions/api/_shared/keyword-csv.j
 import { auditRoutes } from "../supabase/functions/api/audits.ts";
 import { dashboardRoutes } from "../supabase/functions/api/dashboard.ts";
 import { keywordRoutes } from "../supabase/functions/api/keywords.ts";
-import { reportRoutes } from "../supabase/functions/api/reports-ai.ts";
+import { aiRoutes, reportRoutes } from "../supabase/functions/api/reports-ai.ts";
 import { countLabel } from "../src/lib/formatDate.js";
 import { performanceDataLabel, searchEngineLabels, taskStatusLabel } from "../src/lib/workspaceLabels.js";
+import { displayReportSummary, displaySeoScore } from "../shared/seoDisplay.js";
+import { evidenceDraft, makeEvidence } from "../supabase/functions/api/_shared/seo-analyst.js";
 
 vi.mock("../supabase/functions/api/_shared/auth.ts", () => ({
   authenticate: async () => ({ id: "admin", role: "admin", agencyId: "agency" }),
@@ -88,7 +90,8 @@ describe("audit sheet regressions on Edge", () => {
     const path = "/websites/website/audits/run";
     const result = await auditRoutes(request(path, "POST"), path, db);
     expect(result.payload.run).toMatchObject({ source: "live", status: "completed", totalUrls: 1 });
-    const check = result.payload.run.checks.find((item) => item.checkType === "h1");
+    const check = result.payload.run.checks.find((item) => item.checkType === "missing_h1");
+    expect(check).toBeDefined();
     const resolution = `/technical-checks/${check.id}/resolution`;
     for (const resolved of [true, false]) {
       const update = await auditRoutes(request(resolution, "PATCH", { resolved }), resolution, db);
@@ -129,6 +132,54 @@ describe("audit sheet regressions on Edge", () => {
       freshness: { mode: "unconnected", lastUpdatedAt: null },
       kpis: { seoScore: null, clicks: null, averagePosition: null },
     });
+  });
+
+  it("preserves a real zero audit score and corrects legacy unaudited summaries", async () => {
+    expect(displaySeoScore(0, { seoScore: null, lastAuditAt: null })).toBe("No audit");
+    expect(displaySeoScore(0, { seoScore: 0, lastAuditAt: "2026-12-01" })).toBe(0);
+    const oldCopy = "Test client has an SEO health score of not audited yet. Other text.";
+    expect(displayReportSummary(oldCopy, { averageScore: null })).toBe("Test client has not been audited yet. Other text.");
+    const db = fakeDb({
+      Client: [{ id: "client", companyName: "Test client" }],
+      Report: [{ id: "old", clientId: "client", summary: oldCopy, reportData: { technicalHealth: { averageScore: null } } }],
+    });
+    const path = "/reports/old/download";
+    expect((await reportRoutes(request(path, "GET"), path, db)).payload)
+      .toContain("Test client has not been audited yet. Other text.");
+  });
+
+  it("generates a cited audit draft using the selected client's live findings only", async () => {
+    const db = fakeDb({
+      CrawlRun: [
+        { id: "r1", websiteId: "website", clientId: "client", status: "completed", source: "live" },
+        { id: "r2", websiteId: "website", clientId: "other", status: "completed", source: "live" },
+      ],
+      TechnicalCheck: [
+        { crawlRunId: "r1", status: "open", severity: "medium", checkType: "h1", description: "Homepage H1 is missing" },
+        { crawlRunId: "r2", status: "open", severity: "critical", checkType: "status", description: "Other tenant secret" },
+      ],
+    });
+    const path = "/ai/generate";
+    const input = { type: "audit_summary", clientId: "client", websiteId: "website" };
+    const draft = (await aiRoutes(request(path, "POST", input), path, db)).payload.request;
+    expect(draft).toMatchObject({ provider: "workspace-evidence", reviewStatus: "pending" });
+    expect(draft.outputText).toContain("Homepage H1 is missing [E2]");
+    expect(draft.outputText).not.toContain("Other tenant");
+    await expect(aiRoutes(request(path, "POST", { ...input, clientId: "other" }), path, db))
+      .rejects.toMatchObject({ status: 422 });
+  });
+
+  it("excludes sample observations and does not invent ranking findings", () => {
+    const evidence = makeEvidence({
+      keywords: [{ id: "k1", keyword: "car wash" }],
+      rankings: [{ keywordId: "k1", source: "mock", rankPosition: 1 }],
+      metrics: [{ source: "mock", clicks: 99 }],
+      backlinks: [{ source: "mock", sourceUrl: "https://example.com" }],
+    });
+    expect(evidence.map((row) => row.kind)).toEqual(["keyword"]);
+    const draft = evidenceDraft("ranking_explanation", evidence);
+    expect(draft.findings).toEqual([]);
+    expect(draft.limitations).toContain("No ranking evidence is available in this scope.");
   });
 
   it("uses consistent labels without presenting unsynced data as live", () => {

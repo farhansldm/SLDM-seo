@@ -1,4 +1,4 @@
-﻿import { prisma } from "../db/prisma.js";
+import { prisma } from "../db/prisma.js";
 
 export class PrismaAuditRepository {
   constructor(client = prisma) {
@@ -13,6 +13,7 @@ export class PrismaAuditRepository {
     return this.client.crawlRun.findMany({
       where: { websiteId },
       orderBy: { startedAt: "desc" },
+      take: 50,
       include: { crawledUrls: { include: { checks: true } } },
     });
   }
@@ -45,7 +46,7 @@ export class PrismaAuditRepository {
     });
   }
 
-  completeCrawlRun({ crawlRunId, websiteId, overallScore, triggeredBy, crawledUrls, issues }) {
+  completeCrawlRun({ crawlRunId, websiteId, overallScore, triggeredBy, crawledUrls, issues, diagnostics = null }) {
     const now = new Date();
     return this.client.$transaction(async (transaction) => {
       await transaction.crawlRun.update({ where: { id: crawlRunId }, data: { status: "running", startedAt: now } });
@@ -55,6 +56,8 @@ export class PrismaAuditRepository {
           status: "completed",
           completedAt: now,
           totalUrls: crawledUrls.length,
+          errorMessage: null,
+          diagnostics: diagnostics ? JSON.parse(JSON.stringify(diagnostics)) : undefined,
           crawledUrls: {
             create: crawledUrls.map((url) => ({
               websiteId,
@@ -68,11 +71,16 @@ export class PrismaAuditRepository {
               wordCount: url.wordCount,
               loadTimeMs: url.loadTimeMs,
               depth: url.depth,
+              signals: url.signals ? JSON.parse(JSON.stringify(url.signals)) : undefined,
               checks: { create: url.checks },
             })),
           },
         },
         include: { crawledUrls: { include: { checks: true } } },
+      });
+      await transaction.website.update({
+        where: { id: websiteId },
+        data: { seoScore: overallScore, lastAuditAt: now },
       });
       const seoAudit = await transaction.seoAudit.create({
         data: { websiteId, overallScore, triggeredBy, issues: { create: issues } },
@@ -82,10 +90,14 @@ export class PrismaAuditRepository {
     });
   }
 
-  failCrawlRun(crawlRunId) {
+  failCrawlRun(crawlRunId, errorMessage = null) {
     return this.client.crawlRun.update({
       where: { id: crawlRunId },
-      data: { status: "failed", completedAt: new Date() },
+      data: {
+        status: "failed",
+        completedAt: new Date(),
+        ...(errorMessage ? { errorMessage: String(errorMessage).slice(0, 500) } : {}),
+      },
     });
   }
 

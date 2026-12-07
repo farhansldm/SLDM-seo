@@ -67,6 +67,7 @@ export function TasksPage() {
   const [workload, setWorkload] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [alerts, setAlerts] = useState([]);
+  const [scopeToClient, setScopeToClient] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
@@ -219,10 +220,15 @@ export function TasksPage() {
     }
   }
 
+  const visibleTasks = useMemo(
+    () => (scopeToClient && clientId ? tasks.filter((task) => task.clientId === clientId) : tasks),
+    [clientId, scopeToClient, tasks],
+  );
+
   const boardGroups = useMemo(() => boardColumns.map((status) => ({
     status,
-    tasks: tasks.filter((task) => task.status === status),
-  })), [tasks]);
+    tasks: visibleTasks.filter((task) => task.status === status),
+  })), [visibleTasks]);
 
   return (
     <main className="page-shell tasks-page">
@@ -234,8 +240,13 @@ export function TasksPage() {
       />
 
       <Toolbar label="Task views">
-        <ContextSummary label="Workspace" value={`${selectedClient?.companyName ?? "All clients"}${selectedWebsite ? ` · ${selectedWebsite.domain}` : ""}`} />
+        <ContextSummary label="Scope" value={scopeToClient && selectedClient ? `${selectedClient.companyName}${selectedWebsite ? ` · ${selectedWebsite.domain}` : ""}` : "All accessible clients"} />
         <Tabs active={view} ariaLabel="Task views" items={viewTabs} onChange={switchView} />
+        {clientId ? (
+          <Button onClick={() => setScopeToClient((current) => !current)} size="sm" variant="secondary">
+            {scopeToClient ? "Show all clients" : `Only ${selectedClient?.companyName ?? "active client"}`}
+          </Button>
+        ) : null}
         <Button
           disabled={isLoading}
           icon={RefreshCw}
@@ -296,7 +307,7 @@ export function TasksPage() {
 
       {view === "board" ? (
         <section className="task-board" aria-label="Task board">
-          {isLoading && !tasks.length ? <Skeleton lines={6} /> : boardGroups.map((column) => (
+          {isLoading && !visibleTasks.length ? <Skeleton lines={6} /> : boardGroups.map((column) => (
             <Panel description={countLabel(column.tasks.length, "task")} key={column.status} title={taskStatusLabel(column.status)}>
               <div className="task-board-column">
                 {column.tasks.length ? column.tasks.map((task) => (
@@ -313,12 +324,12 @@ export function TasksPage() {
       ) : null}
 
       {(view === "list" || view === "mine") ? (
-        <Panel className="task-list-panel" description={`${tasks.length} task${tasks.length === 1 ? "" : "s"}`} title={view === "mine" ? "My work" : "All tasks"}>
-          {isLoading && !tasks.length ? <Skeleton lines={6} /> : error && !tasks.length ? (
+        <Panel className="task-list-panel" description={`${visibleTasks.length} task${visibleTasks.length === 1 ? "" : "s"}`} title={view === "mine" ? "My work" : "All tasks"}>
+          {isLoading && !visibleTasks.length ? <Skeleton lines={6} /> : error && !visibleTasks.length ? (
             <ErrorState action={<Button onClick={() => run(() => loadTasks(view === "mine" ? "mine" : "list"))}>Try again</Button>} description={error} title="Tasks unavailable" />
-          ) : tasks.length ? (
+          ) : visibleTasks.length ? (
             <div className="task-list-modern">
-              {tasks.map((task) => (
+              {visibleTasks.map((task) => (
                 <button className="task-list-row" key={task.id} onClick={() => run(() => openTask(task.id))} type="button">
                   <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>
                   <span><strong>{task.title}</strong><small>{task.client?.companyName ?? "Client"}{task.website?.domain ? ` · ${task.website.domain}` : ""}</small></span>

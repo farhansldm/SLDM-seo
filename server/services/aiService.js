@@ -98,12 +98,31 @@ export class AiService {
       inputPayload: jsonValue({ instructions: input.instructions || null, context }),
     });
 
+    const activeWebsite = client.websites.find((item) => item.id === input.websiteId) ?? client.websites[0] ?? null;
+    const latestCrawl = activeWebsite?.crawlRuns?.find((run) => run.status === "completed") ?? activeWebsite?.crawlRuns?.[0] ?? null;
+
     try {
-      const result = await this.provider.generate({ type: input.type, prompt });
+      const result = await this.provider.generate({
+        type: input.type,
+        prompt,
+        context: {
+          client,
+          website: activeWebsite,
+          crawlRun: latestCrawl,
+          instructions: input.instructions || "",
+        },
+      });
       request = await this.repository.updateRequest(request.id, {
         status: "completed",
         outputText: withAnalystContext(result.text, client, input),
-        outputPayload: jsonValue({ providerRequestId: result.providerRequestId, usage: result.usage }),
+        outputPayload: jsonValue({
+          version: 1,
+          providerRequestId: result.providerRequestId ?? null,
+          usage: result.usage ?? null,
+          draft: result.draft ?? null,
+          evidence: result.evidence ?? null,
+          topics: result.topics ?? null,
+        }),
         durationMs: Math.max(0, this.now() - startedAt),
       });
       await this.activity(user, request.id, "ai.generated", { clientId: input.clientId, requestType: input.type });

@@ -21,6 +21,12 @@ export class PrismaAiRepository {
             keywords: { include: { rankings: { orderBy: { recordedAt: "desc" }, take: 3 } }, take: 100 },
             backlinks: { orderBy: { discoveredAt: "desc" }, take: 50 },
             audits: { orderBy: { runAt: "desc" }, take: 2, include: { issues: { where: { resolved: false }, take: 50 } } },
+            crawlRuns: {
+              where: { status: "completed" },
+              orderBy: [{ completedAt: "desc" }, { startedAt: "desc" }],
+              take: 1,
+              include: { crawledUrls: { include: { checks: true }, take: 60 } },
+            },
             competitors: { include: { keywords: { take: 50 }, pages: { take: 25 }, backlinks: { take: 50 } }, take: 10 },
             pageMetrics: { orderBy: { recordedAt: "desc" }, take: 30 },
           },

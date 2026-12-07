@@ -9,8 +9,10 @@ export class HttpError extends Error {
   }
 }
 
+const allowedOrigin = (globalThis as { Deno?: { env?: { get?: (key: string) => string | undefined } } }).Deno?.env?.get?.("ALLOWED_ORIGIN")?.trim() || "*";
+
 export const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": allowedOrigin,
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
@@ -27,6 +29,9 @@ export function json(
       ...corsHeaders,
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
       ...extraHeaders,
     },
   });

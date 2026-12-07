@@ -177,8 +177,8 @@ describe("keyword intelligence routes", () => {
       .send({ seed: "seo agency", location: "India" });
 
     expect(response.status).toBe(200);
-    expect(response.body.ideas).toHaveLength(10);
-    expect(response.body.ideas[0]).toMatchObject({ source: "mock_research", location: "India" });
+    expect(response.body.ideas.length).toBeGreaterThanOrEqual(10);
+    expect(response.body.ideas[0]).toMatchObject({ source: "seo_model_estimate", location: "India" });
     expect(response.body.ideas[0].opportunityScore).toBeGreaterThan(0);
   });
 

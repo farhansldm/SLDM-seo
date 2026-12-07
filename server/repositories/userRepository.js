@@ -1,4 +1,4 @@
-﻿import { roles } from "../../shared/permissions.js";
+import { roles } from "../../shared/permissions.js";
 import { prisma } from "../db/prisma.js";
 
 const userInclude = { role: true, assignments: true };
@@ -36,7 +36,7 @@ export class PrismaUserRepository {
     return this.client.user.update({ where: { id }, data: { supabaseAuthId }, include: userInclude });
   }
 
-  async createAgencyAdmin({ agencyName, fullName, email, supabaseAuthId }) {
+  async createAgencyAdmin({ agencyName, fullName, email, supabaseAuthId, emailVerifiedAt = null }) {
     const adminRole = await this.findRoleByName(roles.ADMIN);
     if (!adminRole) throw new Error("Admin role is not seeded");
 
@@ -48,6 +48,7 @@ export class PrismaUserRepository {
             email: email.toLowerCase(),
             fullName,
             supabaseAuthId,
+            emailVerifiedAt,
             roleId: adminRole.id,
           },
         },
@@ -55,5 +56,4 @@ export class PrismaUserRepository {
       include: { users: { include: userInclude } },
     });
   }
-
 }

@@ -1,24 +1,25 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { authenticate, requirePermission } from "./_shared/auth.ts";
 import { assertWebsite } from "./_shared/data.ts";
+import { exportKeywordsCsv, parseKeywordCsv } from "./_shared/csv.js";
 import { body, HttpError, requiredString } from "./_shared/http.ts";
-import { parseKeywordCsv } from "./_shared/keyword-csv.js";
+import { generateSmartKeywordIdeas } from "./_shared/seoIntelligenceEngine.js";
 
 const read = [
-  "website:manage_all",
-  "website:manage_assigned",
-  "website:view_assigned",
-  "website:view_own_safe",
+  "keyword:manage_all",
+  "keyword:manage_assigned",
+  "keyword:view_assigned",
 ];
-const manage = ["website:manage_all", "website:manage_assigned"];
+const manage = ["keyword:manage_all", "keyword:manage_assigned"];
+
 const movement = (r: Record<string, unknown>[]) => {
-  const a = r.map((x) => x.rankPosition as number).filter(Boolean);
+  const a = r.map((x) => x.rankPosition as number).filter((x) => x != null);
   const latest = a.at(-1) ?? null,
     previous = a.at(-2) ?? null;
   return {
     latest,
     previous,
-    delta: latest && a[0] ? a[0] - latest : 0,
+    delta: latest != null && a[0] != null ? a[0] - latest : null,
     status:
       latest == null || previous == null
         ? null
@@ -27,20 +28,28 @@ const movement = (r: Record<string, unknown>[]) => {
           : latest > previous
             ? "declined"
             : "unchanged",
-    top3: !!latest && latest <= 3,
-    top10: !!latest && latest <= 10,
-    top100: !!latest && latest <= 100,
+    top3: latest != null && latest <= 3,
+    top10: latest != null && latest <= 10,
+    top100: latest != null && latest <= 100,
   };
 };
+
 const enrich = (k: Record<string, unknown>) => {
   const m = movement((k.rankings as Record<string, unknown>[]) ?? []);
+  const businessValue: Record<string, number> = {
+    transactional: 25,
+    commercial: 20,
+    informational: 12,
+    navigational: 8,
+  };
+  const bonus = businessValue[String(k.intent ?? "")] ?? 10;
   const score = Math.round(
     Math.min(
       100,
       Number(k.searchVolume ?? 0) / 100 +
         (100 - Number(k.difficulty ?? 50)) * 0.35 +
         Math.max(0, 101 - (m.latest ?? 100)) * 0.25 +
-        10,
+        bonus,
     ),
   );
   return { ...k, movement: m, opportunityScore: score };
@@ -106,6 +115,7 @@ async function dashboard(db: SupabaseClient, websiteId: string, url: URL) {
     },
   };
 }
+
 function keywordIdentity(input: Record<string, unknown>) {
   return [
     String(input.keyword ?? "").trim().toLowerCase(),
@@ -123,13 +133,18 @@ async function assertUniqueKeyword(db: SupabaseClient, websiteId: string, input:
   }
 }
 
+function toFiniteNumber(val: unknown) {
+  if (val === undefined || val === null || val === "") return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : null;
+}
+
 function keywordRecord(input: Record<string, unknown>) {
   return {
     keyword: requiredString(input.keyword, "keyword", 1, 300),
-    searchVolume:
-      input.searchVolume == null ? null : Number(input.searchVolume),
-    difficulty: input.difficulty == null ? null : Number(input.difficulty),
-    cpc: input.cpc == null ? null : Number(input.cpc),
+    searchVolume: toFiniteNumber(input.searchVolume),
+    difficulty: toFiniteNumber(input.difficulty),
+    cpc: toFiniteNumber(input.cpc),
     intent: input.intent ?? null,
     device: input.device ?? "desktop",
     location: input.location ?? null,
@@ -140,6 +155,7 @@ function keywordRecord(input: Record<string, unknown>) {
     groupId: input.groupId ?? null,
   };
 }
+
 export async function keywordRoutes(
   req: Request,
   path: string,
@@ -150,39 +166,50 @@ export async function keywordRoutes(
   const url = new URL(req.url);
   if (req.method === "POST" && path === "/keywords/research") {
     requirePermission(user, ...read);
-    const input = await body(req),
-      seed = requiredString(input.seed, "seed"),
-      location = String(input.location ?? "").trim();
-    const suffixes = [
-      "",
-      " services",
-      " near me",
-      " pricing",
-      " company",
-      " consultant",
-      " strategy",
-      " audit",
-      " tools",
-      " agency",
-    ];
+    const input = await body(req);
+    const seed = requiredString(input.seed, "seed");
+    const location = String(input.location ?? "").trim();
+
+    let website: Record<string, unknown> | null = null;
+    let crawlRun: Record<string, unknown> | null = null;
+    let existingKeywords: Record<string, unknown>[] = [];
+
+    if (typeof input.websiteId === "string" && input.websiteId.trim()) {
+      website = await assertWebsite(db, user, input.websiteId.trim());
+      const [kwRes, runRes] = await Promise.all([
+        db.from("Keyword").select("id,keyword").eq("websiteId", website.id),
+        db
+          .from("CrawlRun")
+          .select("*")
+          .eq("websiteId", website.id)
+          .eq("status", "completed")
+          .order("completedAt", { ascending: false })
+          .limit(1),
+      ]);
+      if (kwRes.error) throw kwRes.error;
+      if (runRes.error) throw runRes.error;
+      existingKeywords = kwRes.data ?? [];
+      const latestRun = runRes.data?.[0];
+      if (latestRun) {
+        const { data: urls, error: urlErr } = await db
+          .from("CrawledUrl")
+          .select("*")
+          .eq("crawlRunId", latestRun.id)
+          .limit(40);
+        if (urlErr) throw urlErr;
+        crawlRun = { ...latestRun, crawledUrls: urls ?? [] };
+      }
+    }
+
     return {
       status: 200,
-      payload: {
-        ideas: suffixes.map((s, i) => ({
-          keyword: `${seed}${s}`.trim(),
-          intent:
-            i < 2 ? "commercial" : i < 5 ? "transactional" : "informational",
-          location,
-          language: "en",
-          device: i % 2 ? "mobile" : "desktop",
-          searchVolume: 1600 - i * 130,
-          difficulty: 24 + i * 6,
-          cpc: 1.2 + i * 0.35,
-          source: "edge_research",
-          opportunityScore: 80 - i * 4,
-          group: i < 2 ? "seed" : i < 6 ? "related" : "long-tail",
-        })),
-      },
+      payload: generateSmartKeywordIdeas({
+        seed,
+        location,
+        website,
+        crawlRun,
+        existingKeywords,
+      }),
     };
   }
   const item = path.match(/^\/keywords\/([^/]+)$/);
@@ -203,8 +230,8 @@ export async function keywordRoutes(
       return { status: 200, payload: { deleted: true } };
     }
     if (req.method === "PATCH") {
-      const input = await body(req),
-        record = keywordRecord({ ...existing, ...input });
+      const input = await body(req);
+      const record = keywordRecord({ ...existing, ...input });
       await assertUniqueKeyword(db, existing.websiteId, record, existing.id);
       const { data, error } = await db
         .from("Keyword")
@@ -275,17 +302,28 @@ export async function keywordRoutes(
   if (req.method === "POST" && action === "import") {
     requirePermission(user, ...manage);
     const input = await body(req);
-    const { data: current, error: currentError } = await db.from("Keyword").select("id, keyword, location, device").eq("websiteId", wid);
+    const { data: current, error: currentError } = await db
+      .from("Keyword")
+      .select("id, keyword, location, device")
+      .eq("websiteId", wid);
     if (currentError) throw currentError;
     const seen = new Set((current ?? []).map((keyword) => keywordIdentity(keyword)));
     let skipped = 0;
-    let parsed;
+    let parsed: Record<string, unknown>[];
     try {
-      parsed = parseKeywordCsv(String(input.csv ?? ""));
+      if (typeof input.csv === "string") {
+        parsed = parseKeywordCsv(input.csv);
+      } else if (Array.isArray(input.keywords)) {
+        parsed = input.keywords.filter((row): row is Record<string, unknown> => Boolean(row && typeof row === "object"));
+      } else {
+        parsed = [];
+      }
     } catch (error) {
       throw new HttpError(422, (error as Error).message);
     }
-    if (!parsed.some((row) => row.keyword?.trim())) throw new HttpError(422, "Paste at least one keyword to import");
+    if (!parsed.some((row) => String(row.keyword ?? "").trim())) {
+      throw new HttpError(422, "Paste at least one keyword to import");
+    }
     const records = parsed.flatMap((row) => {
       if (!String(row.keyword ?? "").trim()) return [];
       const record = { id: crypto.randomUUID(), websiteId: wid, ...keywordRecord(row) };
@@ -302,7 +340,7 @@ export async function keywordRoutes(
       if (error) throw error;
     }
     return {
-      status: 200,
+      status: 201,
       payload: {
         imported: records.length,
         skipped,
@@ -314,27 +352,27 @@ export async function keywordRoutes(
     requirePermission(user, ...manage);
     const input = await body(req),
       days = Number(input.days) === 90 ? 90 : 30;
-    const { data: keywords, error: keywordError } = await db.from("Keyword").select("id").eq("websiteId", wid);
+    const { data: keywords, error: keywordError } = await db.from("Keyword").select("id, keyword").eq("websiteId", wid);
     if (keywordError) throw keywordError;
     if (!keywords?.length) throw new HttpError(422, "Track at least one keyword before generating sample history");
     const ids = keywords.map((keyword) => keyword.id);
     const now = new Date();
-    const rows = keywords.flatMap((k) =>
-      Array.from({ length: days }, (_, i) => {
+    const rows = keywords.flatMap((k) => {
+      const base = 15 + Math.abs([...String(k.keyword ?? "")].reduce((total, ch) => total + ch.charCodeAt(0), 0) % 70);
+      return Array.from({ length: days }, (_, i) => {
         const date = new Date(now);
         date.setDate(now.getDate() - (days - i - 1));
+        const trend = Math.round((days - i) / 8);
+        const wave = Math.round(Math.sin(i / 4) * 4);
         return {
           id: crypto.randomUUID(),
           keywordId: k.id,
-          rankPosition: Math.max(
-            1,
-            Math.min(100, 20 + (i % 7) - Math.floor(i / 8)),
-          ),
+          rankPosition: Math.max(1, Math.min(100, base - trend + wave)),
           recordedAt: date.toISOString(),
           source: "mock",
         };
-      }),
-    );
+      });
+    });
     // Replace only previous sample rows. Measured rankings are never deleted by this action.
     for (let offset = 0; offset < ids.length; offset += 50) {
       const { error } = await db.from("KeywordRanking").delete()
@@ -365,13 +403,7 @@ export async function keywordRoutes(
       "source",
       "groupId",
     ];
-    const csv = [
-      cols.join(","),
-      ...d.keywords.map((k) =>
-        cols.map((c) => String(k[c] ?? "").replaceAll(",", " ")).join(","),
-      ),
-    ].join("\n");
-    return { status: 200, payload: csv, contentType: "text/csv" };
+    return { status: 200, payload: exportKeywordsCsv(d.keywords, cols), contentType: "text/csv; charset=utf-8" };
   }
   return null;
 }

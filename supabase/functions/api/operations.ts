@@ -2,11 +2,18 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import {
   authenticate,
   clientsFor,
-  requirePermission,
   type AppUser,
 } from "./_shared/auth.ts";
 import { activity, assertClient, assertWebsite } from "./_shared/data.ts";
 import { body, HttpError, requiredString } from "./_shared/http.ts";
+
+const allowedTransitions: Record<string, string[]> = {
+  todo: ["in_progress", "blocked", "done", "cancelled"],
+  in_progress: ["todo", "blocked", "done", "cancelled"],
+  blocked: ["todo", "in_progress", "done", "cancelled"],
+  done: ["todo", "in_progress"],
+  cancelled: ["todo"],
+};
 
 function httpAttachmentUrl(value: unknown) {
   const text = requiredString(value, "fileUrl", 1, 2000);
@@ -32,6 +39,7 @@ async function visibleClientIds(user: AppUser, db: SupabaseClient) {
   if (error) throw error;
   return (data ?? []).map((x) => x.id);
 }
+
 async function task(db: SupabaseClient, id: string) {
   const { data, error } = await db
     .from("Task")
@@ -66,6 +74,7 @@ async function task(db: SupabaseClient, id: string) {
     attachments: a.data ?? [],
   };
 }
+
 async function assertTask(db: SupabaseClient, user: AppUser, id: string) {
   const t = await task(db, id),
     ids = clientsFor(user);
@@ -82,21 +91,70 @@ async function assertAssignee(db: SupabaseClient, user: AppUser, clientId: strin
   if (!userId) return;
   const { data: member, error } = await db
     .from("User")
-    .select("id, agencyId, isActive")
+    .select("id, agencyId, isActive, roleId")
     .eq("id", String(userId))
     .eq("agencyId", user.agencyId)
     .eq("isActive", true)
     .maybeSingle();
   if (error) throw error;
-  const { data: assignment, error: assignmentError } = await db
-    .from("ClientAssignment")
-    .select("id")
-    .eq("clientId", clientId)
-    .eq("userId", String(userId))
-    .maybeSingle();
+  if (!member) throw new HttpError(422, "Assignee must be an active team member assigned to this client");
+
+  const [{ data: role, error: roleError }, { data: assignment, error: assignmentError }] = await Promise.all([
+    db.from("Role").select("name").eq("id", member.roleId).maybeSingle(),
+    db.from("ClientAssignment").select("id").eq("clientId", clientId).eq("userId", String(userId)).maybeSingle(),
+  ]);
+  if (roleError) throw roleError;
   if (assignmentError) throw assignmentError;
-  if (!member || !assignment) throw new HttpError(422, "Assignee must be an active team member assigned to this client");
+  if (!role || !["manager", "employee"].includes(role.name) || !assignment) {
+    throw new HttpError(422, "Assignee must be an active manager or employee assigned to this client");
+  }
 }
+
+async function notifyAssignment(db: SupabaseClient, userId: string | null, taskRecord: { id: string; title: string }) {
+  if (!userId) return;
+  const { error } = await db.from("Notification").insert({
+    id: crypto.randomUUID(),
+    userId,
+    title: "Task assigned",
+    message: `Assigned to "${taskRecord.title}"`,
+    link: "/tasks",
+    isRead: false,
+  });
+  if (error) throw error;
+}
+
+async function syncDeadlineAlert(db: SupabaseClient, agencyId: string, taskRecord: Record<string, unknown>) {
+  if (!taskRecord.deadline || ["done", "cancelled"].includes(String(taskRecord.status ?? ""))) return;
+  const dueTime = new Date(String(taskRecord.deadline)).getTime();
+  if (!Number.isFinite(dueTime)) return;
+  const horizonMs = 48 * 3600 * 1000;
+  if (dueTime - Date.now() > horizonMs) return;
+
+  const message = `Task "${String(taskRecord.title ?? "Untitled")}" is due soon`;
+  const { data: existing } = await db
+    .from("Alert")
+    .select("id")
+    .eq("agencyId", agencyId)
+    .eq("clientId", String(taskRecord.clientId))
+    .eq("type", "task_deadline")
+    .eq("status", "open")
+    .eq("message", message)
+    .maybeSingle();
+  if (existing) return;
+
+  const { error } = await db.from("Alert").insert({
+    id: crypto.randomUUID(),
+    agencyId,
+    clientId: taskRecord.clientId,
+    websiteId: taskRecord.websiteId ?? null,
+    type: "task_deadline",
+    severity: dueTime < Date.now() ? "high" : "medium",
+    message,
+    status: "open",
+  });
+  if (error) throw error;
+}
+
 export async function taskRoutes(
   req: Request,
   path: string,
@@ -113,13 +171,15 @@ export async function taskRoutes(
     throw new HttpError(403, "Insufficient permissions");
   const url = new URL(req.url),
     ids = await visibleClientIds(user, db);
+
   if (req.method === "GET" && (path === "/tasks" || path === "/tasks/my")) {
     if (!ids.length) return { status: 200, payload: { tasks: [] } };
     let q = db
       .from("Task")
       .select("*")
       .in("clientId", ids)
-      .order("createdAt", { ascending: false });
+      .order("createdAt", { ascending: false })
+      .limit(100);
     if (user.role === "employee" || path.endsWith("/my"))
       q = q.eq("assignedTo", user.id);
     for (const key of ["clientId", "websiteId", "status", "assignedTo"]) {
@@ -164,10 +224,14 @@ export async function taskRoutes(
       .select("*")
       .single();
     if (error) throw error;
+    await notifyAssignment(db, record.assignedTo ? String(record.assignedTo) : null, data);
+    await syncDeadlineAlert(db, user.agencyId, data);
     await activity(db, user.id, "task", data.id, "task.created", { clientId });
     return { status: 201, payload: { task: await task(db, data.id) } };
   }
   if (req.method === "GET" && path === "/tasks/workload") {
+    if (!["admin", "manager"].includes(user.role))
+      throw new HttpError(403, "Insufficient permissions");
     const { data, error } = ids.length
       ? await db.from("Task").select("*").in("clientId", ids)
       : { data: [], error: null };
@@ -232,6 +296,12 @@ export async function taskRoutes(
           ].includes(k),
         ),
       );
+      if (allowed.status !== undefined && String(allowed.status) !== current.status) {
+        const nextAllowed = allowedTransitions[String(current.status)] ?? [];
+        if (!nextAllowed.includes(String(allowed.status))) {
+          throw new HttpError(422, `Cannot transition task from ${current.status} to ${String(allowed.status)}`);
+        }
+      }
       const targetClientId = String(allowed.clientId ?? current.clientId);
       if (allowed.clientId) await assertClient(db, user, targetClientId);
       const targetWebsiteId = Object.hasOwn(allowed, "websiteId") ? allowed.websiteId : current.websiteId;
@@ -241,8 +311,12 @@ export async function taskRoutes(
       }
       const targetAssignee = Object.hasOwn(allowed, "assignedTo") ? allowed.assignedTo : current.assignedTo;
       await assertAssignee(db, user, targetClientId, targetAssignee);
-      const { error } = await db.from("Task").update(allowed).eq("id", tm[1]);
+      const { data: updated, error } = await db.from("Task").update(allowed).eq("id", tm[1]).select("*").single();
       if (error) throw error;
+      if (targetAssignee && targetAssignee !== current.assignedTo) {
+        await notifyAssignment(db, String(targetAssignee), updated);
+      }
+      await syncDeadlineAlert(db, user.agencyId, updated);
       return { status: 200, payload: { task: await task(db, tm[1]) } };
     }
     if (req.method === "DELETE" && !tm[2]) {
@@ -287,7 +361,8 @@ export async function taskRoutes(
       .from("Notification")
       .select("*")
       .eq("userId", user.id)
-      .order("createdAt", { ascending: false });
+      .order("createdAt", { ascending: false })
+      .limit(100);
     if (error) throw error;
     return { status: 200, payload: { notifications: data ?? [] } };
   }
@@ -306,24 +381,30 @@ export async function taskRoutes(
     return { status: 200, payload: { notification: data } };
   }
   if (req.method === "GET" && path === "/alerts") {
+    if (!["admin", "manager"].includes(user.role))
+      throw new HttpError(403, "Insufficient permissions");
     if (user.role !== "admin" && !ids.length) return { status: 200, payload: { alerts: [] } };
     let q = db.from("Alert").select("*").eq("agencyId", user.agencyId);
     if (user.role !== "admin") q = q.in("clientId", ids);
     const status = url.searchParams.get("status");
     if (status) q = q.eq("status", status);
-    const { data, error } = await q.order("createdAt", { ascending: false });
+    const { data, error } = await q.order("createdAt", { ascending: false }).limit(100);
     if (error) throw error;
     return { status: 200, payload: { alerts: data ?? [] } };
   }
   const am = path.match(/^\/alerts\/([^/]+)\/resolve$/);
   if (req.method === "PATCH" && am) {
-    const { data, error } = await db
+    if (!["admin", "manager"].includes(user.role))
+      throw new HttpError(403, "Insufficient permissions");
+    if (user.role !== "admin" && !ids.length)
+      throw new HttpError(404, "Alert not found or access denied");
+    let q = db
       .from("Alert")
       .update({ status: "resolved", resolvedAt: new Date().toISOString() })
       .eq("id", am[1])
-      .in("clientId", ids)
-      .select("*")
-      .maybeSingle();
+      .eq("agencyId", user.agencyId);
+    if (user.role !== "admin") q = q.in("clientId", ids);
+    const { data, error } = await q.select("*").maybeSingle();
     if (error) throw error;
     if (!data) throw new HttpError(404, "Alert not found or access denied");
     return { status: 200, payload: { alert: data } };

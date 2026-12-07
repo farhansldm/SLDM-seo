@@ -108,6 +108,11 @@ export function DashboardPage() {
       </Panel>
     </section>
 
-    <section className="dashboard-quick-actions" aria-label="Quick actions"><Link to="/clients"><Users size={18} /><span><strong>Clients</strong><small>Review health and contacts</small></span></Link><Link to="/websites"><Globe2 size={18} /><span><strong>Websites</strong><small>Manage settings and competitors</small></span></Link><Link to="/keywords"><Search size={18} /><span><strong>Keywords</strong><small>Track search opportunities</small></span></Link><Link to="/reports"><FileText size={18} /><span><strong>Reports</strong><small>Prepare client delivery</small></span></Link></section>
+    <section className="dashboard-quick-actions" aria-label="Quick actions">
+      <Link to="/clients"><Users size={18} /><span><strong>Clients</strong><small>Review health and contacts</small></span></Link>
+      <Link to="/websites"><Globe2 size={18} /><span><strong>Websites</strong><small>Manage settings and competitors</small></span></Link>
+      <Link to="/keywords"><Search size={18} /><span><strong>Keywords</strong><small>Track search opportunities</small></span></Link>
+      {canReviewAlerts ? <Link to="/reports"><FileText size={18} /><span><strong>Reports</strong><small>Prepare client delivery</small></span></Link> : null}
+    </section>
   </main>;
 }

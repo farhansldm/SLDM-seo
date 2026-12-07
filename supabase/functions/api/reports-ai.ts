@@ -1,16 +1,22 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { authenticate, clientsFor, requirePermission } from "./_shared/auth.ts";
+import { authenticate, clientsFor, requirePermission, type AppUser } from "./_shared/auth.ts";
 import { assertClient, assertWebsite } from "./_shared/data.ts";
 import { body, HttpError, requiredString } from "./_shared/http.ts";
-const workflows = {
-  keyword_expansion: "Keyword research expansion",
-  backlink_prospects: "Backlink prospect research",
-  ranking_explanation: "Ranking explanation",
-  content_brief: "Content brief",
-  audit_summary: "Technical audit summary",
-  report_summary: "Report executive summary",
-};
-async function reportAccess(db: SupabaseClient, user: any, id: string) {
+import { generateRichWorkspaceDraft, workflows } from "./_shared/seo-analyst.js";
+import { loadSeoWorkspaceContext } from "./_shared/seo-evidence.ts";
+
+async function visibleAgencyClientIds(db: SupabaseClient, user: AppUser) {
+  const ids = clientsFor(user);
+  if (ids !== null) return ids;
+  const { data, error } = await db
+    .from("Client")
+    .select("id")
+    .eq("agencyId", user.agencyId);
+  if (error) throw error;
+  return (data ?? []).map((row) => row.id);
+}
+
+async function reportAccess(db: SupabaseClient, user: AppUser, id: string) {
   const { data, error } = await db
     .from("Report")
     .select("*")
@@ -23,6 +29,7 @@ async function reportAccess(db: SupabaseClient, user: any, id: string) {
     throw new HttpError(404, "Report not found or access denied");
   return data;
 }
+
 function reportDate(value: unknown) {
   const match = String(value ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
   return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value ?? "");
@@ -43,16 +50,36 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, start: 
   const scores = (websites ?? []).map((website) => website.seoScore).filter((score) => score != null);
   const averageScore = scores.length ? Math.round(scores.reduce((total, score) => total + Number(score), 0) / scores.length) : null;
   const websiteIds = (websites ?? []).map((website) => website.id);
-  const keywords = websiteIds.length
-    ? await db.from("Keyword").select("id").in("websiteId", websiteIds)
-    : { data: [], error: null };
-  if (keywords.error) throw keywords.error;
-  const keywordIds = (keywords.data ?? []).map((keyword) => keyword.id);
-  const rankings = keywordIds.length
-    ? await db.from("KeywordRanking").select("keywordId, rankPosition, recordedAt").in("keywordId", keywordIds)
-      .neq("source", "mock").gte("recordedAt", start).lt("recordedAt", end)
-    : { data: [], error: null };
+
+  const [keywordsRes, crawlRes] = await Promise.all([
+    websiteIds.length ? db.from("Keyword").select("id, keyword").in("websiteId", websiteIds) : Promise.resolve({ data: [], error: null }),
+    websiteIds.length
+      ? db.from("CrawlRun").select("id, websiteId").in("websiteId", websiteIds).eq("status", "completed").order("completedAt", { ascending: false }).limit(5)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (keywordsRes.error) throw keywordsRes.error;
+  if (crawlRes.error) throw crawlRes.error;
+
+  const keywordMap = new Map<string, string>((keywordsRes.data ?? []).map((k: any) => [k.id, k.keyword]));
+  const keywordIds = [...keywordMap.keys()];
+  const runIds = (crawlRes.data ?? []).map((r: any) => r.id);
+
+  const [rankings, checksRes, backlinksRes] = await Promise.all([
+    keywordIds.length
+      ? db.from("KeywordRanking").select("keywordId, rankPosition, recordedAt").in("keywordId", keywordIds)
+        .neq("source", "mock").gte("recordedAt", start).lt("recordedAt", end)
+      : Promise.resolve({ data: [], error: null }),
+    runIds.length
+      ? db.from("TechnicalCheck").select("checkType, severity, description, status").in("crawlRunId", runIds).eq("status", "open")
+      : Promise.resolve({ data: [], error: null }),
+    websiteIds.length
+      ? db.from("Backlink").select("id").in("websiteId", websiteIds).gte("discoveredAt", start).lt("discoveredAt", end)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
   if (rankings.error) throw rankings.error;
+  if (checksRes.error) throw checksRes.error;
+  if (backlinksRes.error) throw backlinksRes.error;
+
   const byKeyword = new Map<string, { rankPosition: number; recordedAt: string }[]>();
   for (const ranking of rankings.data ?? []) {
     if (ranking.rankPosition == null) continue;
@@ -62,21 +89,38 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, start: 
   }
   let improved = 0;
   let declined = 0;
-  for (const rows of byKeyword.values()) {
+  const topKeywords: { keyword: string; position: number; change: number }[] = [];
+  for (const [kwId, rows] of byKeyword.entries()) {
     rows.sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
     const latest = rows.at(-1)?.rankPosition;
-    const previous = rows.at(-2)?.rankPosition;
-    if (latest == null || previous == null || latest === previous) continue;
-    if (latest < previous) improved += 1;
-    else declined += 1;
+    const previous = rows.at(-2)?.rankPosition ?? latest;
+    if (latest != null) {
+      const change = previous != null ? previous - latest : 0;
+      if (change > 0) improved += 1;
+      else if (change < 0) declined += 1;
+      topKeywords.push({ keyword: keywordMap.get(kwId) ?? "Keyword", position: latest, change });
+    }
   }
-  const { data: tasks, error: taskError } = await db.from("Task").select("title, status, priority")
+  topKeywords.sort((a, b) => a.position - b.position);
+
+  const { data: tasks, error: taskError } = await db.from("Task").select("title, status, priority, deadline")
     .eq("clientId", clientId).gte("createdAt", start).lt("createdAt", end);
   if (taskError) throw taskError;
   const inPeriod = tasks ?? [];
   const completed = inPeriod.filter((task) => task.status === "done");
   const open = inPeriod.filter((task) => !["done", "cancelled"].includes(task.status));
-  const recommendations = open.filter((task) => ["urgent", "high"].includes(task.priority)).map((task) => `Priority task: ${task.title}`);
+
+  const openChecks = (checksRes.data ?? []).filter((c: any) => c.severity !== "info");
+  const auditHighlights = openChecks
+    .filter((c: any) => ["critical", "high"].includes(c.severity))
+    .slice(0, 6)
+    .map((c: any) => c.description ?? c.checkType);
+
+  const recommendations = [
+    ...auditHighlights,
+    ...open.filter((task) => ["urgent", "high"].includes(task.priority)).map((task) => `Priority task: ${task.title}`),
+  ].slice(0, 10);
+
   const days = new Map<string, { date: string; organicTraffic: number; clicks: number; impressions: number }>();
   if (websiteIds.length) {
     for (let offset = 0; ; offset += 500) {
@@ -97,20 +141,27 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, start: 
   }
   const trend = [...days.values()];
   return {
+    websites: (websites ?? []).map((w) => ({ id: w.id, domain: w.domain, seoScore: w.seoScore ?? null })),
     performance: {
       organicTraffic: trend.length ? trend.reduce((total, day) => total + day.organicTraffic, 0) : null,
       clicks: trend.length ? trend.reduce((total, day) => total + day.clicks, 0) : null,
       impressions: trend.length ? trend.reduce((total, day) => total + day.impressions, 0) : null,
       trend,
     },
-    keywords: { improved, declined, tracked: keywordIds.length },
-    technicalHealth: { averageScore, openIssues: 0, highlights: [] },
+    keywords: { improved, declined, tracked: keywordIds.length, topKeywords: topKeywords.slice(0, 15) },
+    technicalHealth: {
+      averageScore,
+      openIssues: openChecks.length,
+      criticalIssues: openChecks.filter((c: any) => ["critical", "high"].includes(c.severity)).length,
+      highlights: auditHighlights,
+    },
     tasks: {
       completed: completed.length,
       open: open.length,
       completedTitles: completed.slice(0, 12).map((task) => task.title),
+      currentPriorities: open.slice(0, 12).map((task) => ({ title: task.title, priority: task.priority, deadline: task.deadline ?? null })),
     },
-    backlinks: { newLinks: 0 },
+    backlinks: { newLinks: (backlinksRes.data ?? []).length },
     recommendations,
   };
 }
@@ -151,11 +202,12 @@ function reportDocument(report: any) {
 const emptyReportData = {
   performance: { organicTraffic: 0, clicks: 0, trend: [] },
   keywords: { improved: 0 },
-  technicalHealth: { averageScore: 0 },
+  technicalHealth: { averageScore: null },
   tasks: { completed: 0, completedTitles: [] },
   backlinks: { newLinks: 0 },
   recommendations: [],
 };
+
 async function hydrateReport(db: SupabaseClient, report: any) {
   const { data: client, error } = await db
     .from("Client")
@@ -167,6 +219,9 @@ async function hydrateReport(db: SupabaseClient, report: any) {
   return {
     ...report,
     client,
+    summary: source.technicalHealth?.averageScore == null && typeof report.summary === "string"
+      ? report.summary.replace(/\bhas an SEO health score of not audited yet\./i, "has not been audited yet.")
+      : report.summary,
     reportData: {
       ...emptyReportData,
       ...source,
@@ -184,6 +239,7 @@ async function hydrateReport(db: SupabaseClient, report: any) {
     },
   };
 }
+
 export async function reportRoutes(
   req: Request,
   path: string,
@@ -191,17 +247,17 @@ export async function reportRoutes(
 ) {
   if (!path.startsWith("/reports") && path !== "/portal/dashboard") return null;
   const user = await authenticate(req, db),
-    manage = ["admin", "manager"].includes(user.role),
-    ids = clientsFor(user);
+    manage = ["admin", "manager"].includes(user.role);
+
   if (req.method === "GET" && path === "/reports") {
+    const allowedIds = await visibleAgencyClientIds(db, user);
+    if (!allowedIds.length) return { status: 200, payload: { reports: [] } };
     let q = db
       .from("Report")
       .select("*")
-      .order("createdAt", { ascending: false });
-    if (ids !== null) {
-      if (!ids.length) return { status: 200, payload: { reports: [] } };
-      q = q.in("clientId", ids);
-    }
+      .in("clientId", allowedIds)
+      .order("createdAt", { ascending: false })
+      .limit(100);
     const cid = new URL(req.url).searchParams.get("clientId");
     if (cid) {
       await assertClient(db, user, cid);
@@ -219,6 +275,7 @@ export async function reportRoutes(
       },
     };
   }
+
   if (req.method === "POST" && path === "/reports") {
     if (!manage) throw new HttpError(403, "Insufficient permissions");
     const input = await body(req),
@@ -227,13 +284,19 @@ export async function reportRoutes(
       now = new Date().toISOString();
     const start = reportBoundary(input.periodStart), end = reportBoundary(input.periodEnd);
     if (start > end) throw new HttpError(422, "Report start must be on or before the end date");
+    if (end.getTime() - start.getTime() > 366 * 86400000) {
+      throw new HttpError(422, "Report period cannot exceed 366 days");
+    }
+    const title = input.title !== undefined ? requiredString(input.title, "title", 2, 200) : null;
+    const summaryInput = input.summary !== undefined ? requiredString(input.summary, "summary", 2, 5000) : null;
+
     end.setUTCDate(end.getUTCDate() + 1);
     const reportData = await buildReportSnapshot(db, clientId, start.toISOString(), end.toISOString());
     const record = {
       id: crypto.randomUUID(),
       clientId,
-      title: input.title ?? `${client.companyName} SEO report`,
-      summary: input.summary ?? reportSummary(client.companyName, reportData),
+      title: title ?? `${client.companyName} SEO report`,
+      summary: summaryInput ?? reportSummary(client.companyName, reportData),
       periodStart: input.periodStart,
       periodEnd: input.periodEnd,
       reportData,
@@ -249,6 +312,7 @@ export async function reportRoutes(
     if (error) throw error;
     return { status: 201, payload: { report: await hydrateReport(db, data) } };
   }
+
   const m = path.match(/^\/reports\/([^/]+)(?:\/(pdf|approve|download))?$/);
   if (m) {
     const r = await reportAccess(db, user, m[1]);
@@ -301,29 +365,46 @@ export async function reportRoutes(
       };
     }
   }
+
   if (req.method === "GET" && path === "/portal/dashboard") {
-    if (user.role !== "client")
+    if (user.role !== "client" || !user.clientId)
       throw new HttpError(403, "Insufficient permissions");
     const client = await assertClient(db, user, user.clientId);
-    const { data, error } = await db
-      .from("Report")
-      .select("*")
-      .eq("clientId", client.id)
-      .eq("status", "approved")
-      .order("createdAt", { ascending: false });
-    if (error) throw error;
+    const periodEnd = new Date();
+    const periodStart = new Date(periodEnd);
+    periodStart.setUTCDate(periodStart.getUTCDate() - 30);
+    const [snapshot, approvedRes] = await Promise.all([
+      buildReportSnapshot(db, client.id, periodStart.toISOString(), periodEnd.toISOString()),
+      db
+        .from("Report")
+        .select("*")
+        .eq("clientId", client.id)
+        .eq("status", "approved")
+        .order("createdAt", { ascending: false })
+        .limit(50),
+    ]);
+    if (approvedRes.error) throw approvedRes.error;
+    const approvedReports = await Promise.all((approvedRes.data ?? []).map((report) => hydrateReport(db, report)));
     return {
       status: 200,
       payload: {
         client: { id: client.id, companyName: client.companyName, status: client.status },
-        reports: await Promise.all(
-          (data ?? []).map((report) => hydrateReport(db, report)),
-        ),
+        websites: snapshot.websites,
+        performance: snapshot.performance,
+        keywordMovement: { improved: snapshot.keywords.improved, declined: snapshot.keywords.declined },
+        technicalHealth: snapshot.technicalHealth,
+        completedWork: snapshot.tasks.completedTitles,
+        currentPriorities: snapshot.tasks.currentPriorities,
+        recommendations: snapshot.recommendations,
+        approvedReports,
+        reports: approvedReports,
+        audience: "client",
       },
     };
   }
   return null;
 }
+
 export async function aiRoutes(req: Request, path: string, db: SupabaseClient) {
   if (!path.startsWith("/ai")) return null;
   const user = await authenticate(req, db);
@@ -332,18 +413,22 @@ export async function aiRoutes(req: Request, path: string, db: SupabaseClient) {
     return {
       status: 200,
       payload: {
-        workflows: Object.entries(workflows).map(([type, label]) => ({
+        workflows: Object.entries(workflows).map(([type, { label }]) => ({
           type,
           label,
         })),
       },
     };
+
   if (req.method === "GET" && path === "/ai/history") {
+    const allowedIds = await visibleAgencyClientIds(db, user);
+    if (!allowedIds.length) return { status: 200, payload: { requests: [] } };
     let q = db
       .from("AiRequest")
       .select("*")
-      .eq("userId", user.id)
-      .order("createdAt", { ascending: false });
+      .in("clientId", allowedIds)
+      .order("createdAt", { ascending: false })
+      .limit(100);
     const cid = new URL(req.url).searchParams.get("clientId");
     if (cid) {
       await assertClient(db, user, cid);
@@ -353,20 +438,22 @@ export async function aiRoutes(req: Request, path: string, db: SupabaseClient) {
     if (error) throw error;
     return { status: 200, payload: { requests: data ?? [] } };
   }
+
   const hm = path.match(/^\/ai\/history\/([^/]+)(?:\/review)?$/);
   if (hm) {
     const { data, error } = await db
       .from("AiRequest")
       .select("*")
       .eq("id", hm[1])
-      .eq("userId", user.id)
       .maybeSingle();
     if (error) throw error;
     if (!data)
       throw new HttpError(404, "AI request not found or access denied");
+    if (data.clientId) await assertClient(db, user, data.clientId);
     if (req.method === "GET")
       return { status: 200, payload: { request: data } };
     if (req.method === "PATCH" && path.endsWith("/review")) {
+      if (!["admin", "manager"].includes(user.role)) throw new HttpError(403, "Insufficient permissions");
       const input = await body(req);
       if (!["approved", "rejected"].includes(String(input.reviewStatus)))
         throw new HttpError(422, "Invalid review status");
@@ -384,33 +471,43 @@ export async function aiRoutes(req: Request, path: string, db: SupabaseClient) {
       return { status: 200, payload: { request: u } };
     }
   }
+
   if (req.method === "POST" && path === "/ai/generate") {
     const input = await body(req),
       type = String(input.type);
-    if (!(type in workflows))
+    if (!Object.hasOwn(workflows, type))
       throw new HttpError(422, "Unsupported AI workflow");
     const clientId = requiredString(input.clientId, "clientId");
     const client = await assertClient(db, user, clientId);
     const website = input.websiteId ? await assertWebsite(db, user, String(input.websiteId)) : null;
-    const note = String(input.instructions ?? "").trim();
-    const analystContext = note
-      ? `\n\n## Analyst context\nClient: ${client.companyName}\nWebsite: ${website?.domain ?? "not selected"}\n${note}`
-      : "";
-    const outputText = `# ${workflows[type as keyof typeof workflows]}\n\n## Findings\nResearch prepared from the selected account data.\n\n## Recommended actions\n1. Validate the available evidence.\n2. Prioritize the highest-impact opportunity.\n3. Review this draft before client use.${analystContext}`;
+    if (website && website.clientId !== clientId) throw new HttpError(422, "Website must belong to the selected client");
+    if (input.instructions != null && (typeof input.instructions !== "string" || input.instructions.length > 2000)) {
+      throw new HttpError(422, "Research direction must be 2,000 characters or fewer");
+    }
+    const direction = String(input.instructions ?? "").trim();
+    const started = Date.now();
+    const ctx = await loadSeoWorkspaceContext(db, user, clientId, website, type);
+    const result = generateRichWorkspaceDraft({
+      type,
+      client,
+      website,
+      ...ctx,
+      instructions: direction,
+    });
     const record = {
       id: crypto.randomUUID(),
       userId: user.id,
       clientId,
       websiteId: input.websiteId ?? null,
       requestType: type,
-      provider: "edge-mock",
-      model: "structured-template",
+      provider: "workspace-evidence",
+      model: "sldm-seo-intelligence-v2",
       status: "completed",
       reviewStatus: "pending",
-      inputPayload: input,
-      outputText,
-      outputPayload: { source: "account_context" },
-      durationMs: 1,
+      inputPayload: { type, clientId, websiteId: website?.id ?? null, instructions: direction },
+      outputText: result.text,
+      outputPayload: { version: 1, draft: result.draft, evidence: result.evidence, topics: result.topics },
+      durationMs: Date.now() - started,
     };
     const { data, error } = await db
       .from("AiRequest")

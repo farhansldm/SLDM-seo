@@ -224,7 +224,14 @@ export class ReportService {
       error.statusCode = 404;
       throw error;
     }
-    return { filePath: this.pdfService.filePath(report.id), fileName: `${report.title ?? "seo-report"}.pdf`.replaceAll(/[\\/:*?"<>|]/g, "-") };
+    const safeTitle = [...String(report.title ?? "seo-report")]
+      .map((ch) => (ch.charCodeAt(0) < 32 || '\\/:*?"<>|'.includes(ch) ? "-" : ch))
+      .join("")
+      .slice(0, 120);
+    return {
+      filePath: this.pdfService.filePath(report.id),
+      fileName: `${safeTitle || "seo-report"}.pdf`,
+    };
   }
 
   async getPortalDashboard(user) {

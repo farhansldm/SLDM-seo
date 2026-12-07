@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Download, Minus, Pencil, Play, RefreshCw, Search, Trash2, Upload } from "lucide-react";
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 
 import { Alert, Badge, Button, ContextSummary, DataTable, Dialog, EmptyState, ErrorState, Input, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
 import { formatDate } from "../../lib/formatDate.js";
@@ -34,7 +34,7 @@ function loadSavedFilters() {
 function chartRowsFor(keyword, days) {
   const cutoff = days === "all" ? 0 : Date.now() - Number(days) * 86400000;
   return (keyword?.rankings ?? [])
-    .filter((ranking) => days === "all" || new Date(ranking.recordedAt).getTime() >= cutoff)
+    .filter((ranking) => ranking.rankPosition != null && (days === "all" || new Date(ranking.recordedAt).getTime() >= cutoff))
     .map((ranking) => ({
       date: formatDate(ranking.recordedAt),
       position: ranking.rankPosition,
@@ -58,6 +58,32 @@ function MovementBadge({ status, change }) {
 function RankingTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return <div className="chart-tooltip"><strong>{label}</strong><span>Position {payload[0].value}</span><small>Lower is better</small></div>;
+}
+
+function RankingHistoryChart({ rows }) {
+  const frame = useRef(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const element = frame.current;
+    const measure = () => setWidth(Math.floor(element.getBoundingClientRect().width));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div aria-label="Keyword position history" className="keyword-ranking-chart" ref={frame}>
+      {width > 0 ? (
+        <LineChart data={rows} height={240} width={width}>
+          <CartesianGrid stroke="var(--color-divider)" vertical={false} />
+          <XAxis dataKey="date" minTickGap={28} tick={{ fontSize: 11 }} />
+          <YAxis allowDecimals={false} domain={[1, "dataMax + 5"]} reversed width={34} />
+          <Tooltip content={<RankingTooltip />} />
+          <Line dataKey="position" dot={rows.length === 1} isAnimationActive={false} name="Position" stroke="var(--chart-1)" strokeWidth={2} />
+        </LineChart>
+      ) : null}
+    </div>
+  );
 }
 
 export function KeywordPage() {
@@ -119,7 +145,18 @@ export function KeywordPage() {
     window.localStorage.setItem(FILTER_STORAGE, JSON.stringify(filters));
   }, [filters]);
 
-  const selectedKeyword = useMemo(() => dashboard?.keywords?.find((item) => item.id === selectedKeywordId) ?? dashboard?.keywords?.[0] ?? null, [dashboard, selectedKeywordId]);
+  const market = websiteLocation(selectedWebsite);
+  const filtersActive = Boolean(filters.q || filters.intent || filters.device || filters.location || filters.movement);
+  const visibleKeywords = useMemo(() => {
+    const rows = dashboard?.keywords ?? [];
+    if (!filters.movement) return rows;
+    return rows.filter((keyword) => keyword.movement?.status === filters.movement);
+  }, [dashboard, filters.movement]);
+
+  const selectedKeyword = useMemo(
+    () => visibleKeywords.find((item) => item.id === selectedKeywordId) ?? visibleKeywords[0] ?? null,
+    [visibleKeywords, selectedKeywordId],
+  );
   const chartRows = useMemo(() => chartRowsFor(selectedKeyword, range), [range, selectedKeyword]);
   const intentGroups = useMemo(() => {
     const groups = new Map();
@@ -129,14 +166,6 @@ export function KeywordPage() {
     });
     return [...groups.entries()].sort((a, b) => b[1] - a[1]);
   }, [dashboard]);
-
-  const market = websiteLocation(selectedWebsite);
-  const filtersActive = Boolean(filters.q || filters.intent || filters.device || filters.location || filters.movement);
-  const visibleKeywords = useMemo(() => {
-    const rows = dashboard?.keywords ?? [];
-    if (!filters.movement) return rows;
-    return rows.filter((keyword) => keyword.movement?.status === filters.movement);
-  }, [dashboard, filters.movement]);
 
   const columns = [
     {
@@ -356,14 +385,7 @@ export function KeywordPage() {
             title="Ranking history"
           >
             {isLoading && !dashboard ? <Skeleton lines={6} /> : chartRows.length ? (
-              <ResponsiveContainer height={240} width="100%">
-                <LineChart data={chartRows}>
-                  <XAxis dataKey="date" />
-                  <YAxis domain={[1, "dataMax + 5"]} reversed />
-                  <Tooltip content={<RankingTooltip />} />
-                  <Line dataKey="position" dot={false} name="Position" stroke="var(--chart-1)" strokeWidth={2} />
-                </LineChart>
-              </ResponsiveContainer>
+              <RankingHistoryChart rows={chartRows} />
             ) : (
               <EmptyState description="Generate ranking history or wait for the first measurements." title="No ranking history" />
             )}
@@ -409,13 +431,13 @@ export function KeywordPage() {
       ) : null}
 
       {activeTab === "research" ? (
-        <Panel description="Sample ideas until a live keyword provider is connected. Track the ones worth measuring." title="Keyword research">
+        <Panel description="Site-aware keyword suggestions derived from your crawled pages, topics, and selected market." title="Keyword research">
           <form
             className="keyword-research-form"
             onSubmit={(event) => {
               event.preventDefault();
               run(async () => {
-                const response = await researchKeywords({ seed, location: market });
+                const response = await researchKeywords({ seed, location: market, websiteId });
                 setIdeas(response.ideas ?? []);
                 notify(`${response.ideas?.length ?? 0} ideas generated`, "success");
               });
@@ -423,17 +445,24 @@ export function KeywordPage() {
           >
             <Input label="Seed term" onChange={(event) => setSeed(event.target.value)} placeholder="e.g. dental clinic SEO" required value={seed} />
             <Input label="Market" readOnly value={market || "Set the website country to choose a market"} />
-            <Button disabled={!seed.trim() || isLoading} icon={Search} type="submit">Generate sample ideas</Button>
+            <Button disabled={!seed.trim() || isLoading} icon={Search} type="submit">Generate keyword ideas</Button>
           </form>
           <div className="keyword-idea-grid">
             {ideas.length ? ideas.map((idea) => (
               <article key={idea.keyword}>
                 <div>
                   <strong>{idea.keyword}</strong>
-                  <small>{idea.group} · vol {idea.searchVolume} · diff {idea.difficulty}</small>
+                  <small>
+                    {idea.group} · vol {idea.searchVolume} · diff {idea.difficulty} · opp {idea.opportunityScore}
+                    {idea.recommendedTarget ? ` · target ${idea.recommendedTarget}` : ""}
+                  </small>
                 </div>
-                <Badge tone="info">{idea.intent}</Badge>
-                <Button disabled={!websiteId || isLoading} onClick={() => trackIdea(idea)} size="sm">Track</Button>
+                <Badge tone={idea.coverage === "existing_page" ? "success" : "info"}>
+                  {idea.coverage === "existing_page" ? `${idea.intent} · Existing page` : idea.intent}
+                </Badge>
+                <Button disabled={!websiteId || isLoading || idea.alreadyTracked} onClick={() => trackIdea(idea)} size="sm">
+                  {idea.alreadyTracked ? "Tracked" : "Track"}
+                </Button>
               </article>
             )) : <EmptyState description="Enter a seed term to generate research ideas for this market." icon={Search} title="No research ideas yet" />}
           </div>

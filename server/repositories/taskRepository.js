@@ -16,7 +16,7 @@ export class PrismaTaskRepository {
   }
 
   listTasks(where) {
-    return this.client.task.findMany({ where, include: taskInclude, orderBy: [{ deadline: "asc" }, { createdAt: "desc" }] });
+    return this.client.task.findMany({ where, include: taskInclude, orderBy: [{ deadline: "asc" }, { createdAt: "desc" }], take: 100 });
   }
 
   findTaskById(id) {

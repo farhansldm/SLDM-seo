@@ -1,4 +1,4 @@
-﻿import { Router } from "express";
+import { Router } from "express";
 
 import { z } from "zod";
 
@@ -28,6 +28,8 @@ export function createAuditRouter({
     maxPages: env.CRAWL_MAX_PAGES,
     timeoutMs: env.CRAWL_TIMEOUT_MS,
     maxResponseBytes: env.CRAWL_MAX_RESPONSE_BYTES,
+    pageSpeedApiKey: env.PAGESPEED_API_KEY,
+    enablePageSpeed: true,
   }) : null;
   const service = technicalAuditService ?? new TechnicalAuditService(auditRepository, auditDispatcher, crawler);
   const canViewAudits = requireAnyPermission("audit:manage_all", "audit:manage_assigned", "audit:view_assigned");

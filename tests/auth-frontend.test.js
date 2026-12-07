@@ -35,4 +35,20 @@ describe("Supabase frontend API client", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe("Bearer refreshed-token");
   });
+
+  it("coalesces concurrent 401 retries into a single refreshSession call", async () => {
+    const { supabase } = await import("../src/features/auth/supabaseClient.js");
+    supabase.auth.refreshSession.mockClear();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ error: "Expired" }) })
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ error: "Expired" }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ user: { id: "user-1" } }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ user: { id: "user-1" } }) });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await Promise.all([getCurrentUser(), getCurrentUser()]);
+
+    expect(supabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 });

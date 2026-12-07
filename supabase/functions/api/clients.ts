@@ -216,7 +216,7 @@ export async function clientRoutes(
   path: string,
   db: SupabaseClient,
 ) {
-  if (!path.startsWith("/clients") && path !== "/team-members") return null;
+  if (!path.startsWith("/clients") && !path.startsWith("/team-members")) return null;
   if (/^\/clients\/[^/]+\/websites$/.test(path)) return null;
   const user = await authenticate(req, db);
 
@@ -234,9 +234,8 @@ export async function clientRoutes(
     const roleMap = new Map((roleRows ?? []).map((item) => [item.id, item]));
     const { data: users, error } = await db
       .from("User")
-      .select("id, fullName, email, roleId")
+      .select("id, fullName, email, roleId, isActive")
       .eq("agencyId", user.agencyId)
-      .eq("isActive", true)
       .in("roleId", [...roleMap.keys()])
       .order("fullName");
     if (error) throw error;
@@ -255,12 +254,45 @@ export async function clientRoutes(
           id: member.id,
           fullName: member.fullName,
           email: member.email,
+          isActive: Boolean(member.isActive),
           role: roleMap.get(member.roleId)?.name,
           assignedClientIds: (assignmentResult.data ?? [])
             .filter((item) => item.userId === member.id)
             .map((item) => item.clientId),
         })),
       },
+    };
+  }
+  const memberStatusMatch = path.match(/^\/team-members\/([^/]+)\/status$/);
+  if (req.method === "PATCH" && memberStatusMatch) {
+    requirePermission(user, ...teamPermissions);
+    const targetId = memberStatusMatch[1];
+    if (targetId === user.id) throw new HttpError(409, "You cannot change your own active status");
+    const input = await body(req);
+    if (typeof input.isActive !== "boolean") throw new HttpError(422, "isActive boolean is required");
+    const { data: target, error: targetError } = await db
+      .from("User")
+      .select("id, agencyId, fullName, email, roleId, isActive")
+      .eq("id", targetId)
+      .eq("agencyId", user.agencyId)
+      .maybeSingle();
+    if (targetError) throw targetError;
+    if (!target) throw new HttpError(404, "Team member not found");
+    const { data: roleRow } = await db.from("Role").select("name").eq("id", target.roleId).maybeSingle();
+    if (!roleRow || !["manager", "employee"].includes(roleRow.name)) {
+      throw new HttpError(403, "Only agency managers and employees can be updated here");
+    }
+    const { data: updated, error: updateError } = await db
+      .from("User")
+      .update({ isActive: input.isActive })
+      .eq("id", target.id)
+      .select("id, fullName, email, isActive")
+      .single();
+    if (updateError) throw updateError;
+    await activity(db, user.id, "user", updated.id, "team_member.status_updated", { isActive: input.isActive });
+    return {
+      status: 200,
+      payload: { user: { ...updated, role: roleRow.name } },
     };
   }
   if (req.method === "POST" && path === "/team-members") {
@@ -273,6 +305,9 @@ export async function clientRoutes(
     const fullName = requiredString(input.fullName, "fullName", 2, 120);
     const roleName = input.role === "manager" || input.role === "employee" ? input.role : "";
     if (!roleName) throw new HttpError(422, "Role must be manager or employee");
+    if (typeof input.clientId === "string" && input.clientId) {
+      await assertClient(db, user, input.clientId);
+    }
     const { data: existing, error: existingError } = await db.from("User").select("id").eq("email", email).maybeSingle();
     if (existingError) throw existingError;
     if (existing) throw new HttpError(409, "A user with this email already exists");
@@ -291,7 +326,6 @@ export async function clientRoutes(
     if (insertError) throw insertError;
     const assignedClientIds: string[] = [];
     if (typeof input.clientId === "string" && input.clientId) {
-      await assertClient(db, user, input.clientId);
       const { error: assignmentError } = await db.from("ClientAssignment").insert({
         id: crypto.randomUUID(),
         clientId: input.clientId,
@@ -303,7 +337,7 @@ export async function clientRoutes(
     }
     return {
       status: 201,
-      payload: { user: { id: memberId, email, fullName, role: roleName, assignedClientIds } },
+      payload: { user: { id: memberId, email, fullName, isActive: true, role: roleName, assignedClientIds } },
     };
   }
   if (req.method === "POST" && path === "/clients") {
@@ -326,6 +360,37 @@ export async function clientRoutes(
       status: 201,
       payload: { client: await hydrateClient(db, created, user.role) },
     };
+  }
+
+  const itemMatch = path.match(/^\/clients\/([^/]+)\/(contacts|notes|assignments)\/([^/]+)$/);
+  if (itemMatch && req.method === "DELETE") {
+    const [, itemClientId, subType, subId] = itemMatch;
+    await assertClient(db, user, itemClientId);
+    requirePermission(user, ...(subType === "assignments" ? teamPermissions : managePermissions));
+    if (subType === "contacts") {
+      const { data: existing } = await db.from("ClientContact").select("id").eq("id", subId).eq("clientId", itemClientId).maybeSingle();
+      if (!existing) throw new HttpError(404, "Contact not found");
+      const { error } = await db.from("ClientContact").delete().eq("id", subId);
+      if (error) throw error;
+      await activity(db, user.id, "client", itemClientId, "client.contact_deleted", { contactId: subId });
+      return { status: 200, payload: { deleted: true } };
+    }
+    if (subType === "notes") {
+      const { data: existing } = await db.from("ClientNote").select("id").eq("id", subId).eq("clientId", itemClientId).maybeSingle();
+      if (!existing) throw new HttpError(404, "Note not found");
+      const { error } = await db.from("ClientNote").delete().eq("id", subId);
+      if (error) throw error;
+      await activity(db, user.id, "client", itemClientId, "client.note_deleted", { noteId: subId });
+      return { status: 200, payload: { deleted: true } };
+    }
+    if (subType === "assignments") {
+      const { data: existing } = await db.from("ClientAssignment").select("id").eq("clientId", itemClientId).eq("userId", subId).maybeSingle();
+      if (!existing) throw new HttpError(404, "Assignment not found");
+      const { error } = await db.from("ClientAssignment").delete().eq("id", existing.id);
+      if (error) throw error;
+      await activity(db, user.id, "client", itemClientId, "client.unassigned", { userId: subId });
+      return { status: 200, payload: { deleted: true } };
+    }
   }
 
   const match = path.match(

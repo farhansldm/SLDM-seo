@@ -30,7 +30,7 @@ export class PrismaReportRepository {
   }
 
   listReports(where) {
-    return this.client.report.findMany({ where, include: reportInclude, orderBy: { createdAt: "desc" } });
+    return this.client.report.findMany({ where, include: reportInclude, orderBy: { createdAt: "desc" }, take: 100 });
   }
 
   findReportById(id) {

@@ -107,6 +107,7 @@ model ClientAssignment {
   client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([clientId, userId])
   @@index([clientId])
   @@index([userId])
 }
@@ -151,6 +152,7 @@ model Website {
   contentClusters     ContentCluster[]
   contentBriefs       ContentBrief[]
 
+  @@unique([clientId, domain])
   @@index([clientId])
 }
 
@@ -333,18 +335,20 @@ model SeoIssue {
 }
 
 model CrawlRun {
-  id          String       @id @default(uuid())
-  agencyId    String
-  clientId    String
-  websiteId   String
-  status      String       @default("queued")
-  startedAt   DateTime?
-  completedAt DateTime?
-  totalUrls   Int          @default(0)
-  source      String       @default("mock")
-  triggeredBy String?
-  website     Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
-  crawledUrls CrawledUrl[]
+  id           String       @id @default(uuid())
+  agencyId     String
+  clientId     String
+  websiteId    String
+  status       String       @default("queued")
+  startedAt    DateTime?
+  completedAt  DateTime?
+  totalUrls    Int          @default(0)
+  source       String       @default("mock")
+  triggeredBy  String?
+  errorMessage String?
+  diagnostics  Json?
+  website      Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  crawledUrls  CrawledUrl[]
 
   @@index([agencyId])
   @@index([clientId])
@@ -365,6 +369,7 @@ model CrawledUrl {
   wordCount       Int?
   loadTimeMs      Int?
   depth           Int?
+  signals         Json?
   discoveredAt    DateTime         @default(now())
   crawlRun        CrawlRun         @relation(fields: [crawlRunId], references: [id], onDelete: Cascade)
   checks          TechnicalCheck[]

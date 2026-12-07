@@ -62,7 +62,8 @@ try {
   await request(`/competitors/${competitor.id}`, { method: "DELETE" });
 
   await request("/keywords/research", { method: "POST", body: JSON.stringify({ seed: "seo testing", location: "Australia" }) });
-  const keyword = (await request(`/websites/${created.website.id}/keywords`, { method: "POST", body: JSON.stringify({ keyword: "seo release testing", source: "release_smoke" }) })).payload;
+  const keywordResponse = (await request(`/websites/${created.website.id}/keywords`, { method: "POST", body: JSON.stringify({ keyword: "seo release testing", source: "release_smoke" }) })).payload;
+  const keyword = keywordResponse?.keyword ?? keywordResponse;
   await request(`/keywords/${keyword.id}`, { method: "PATCH", body: JSON.stringify({ intent: "commercial" }) });
   await request(`/websites/${created.website.id}/keywords/generate-rankings`, { method: "POST", body: JSON.stringify({ days: 30 }) });
   await request(`/websites/${created.website.id}/keywords`);

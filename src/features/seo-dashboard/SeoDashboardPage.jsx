@@ -6,6 +6,7 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import { Alert, Badge, Button, ContextSummary, DataTable, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Toolbar } from "../../components/ui/index.js";
 import { formatDate, formatDateTime } from "../../lib/formatDate.js";
 import { performanceDataLabel } from "../../lib/workspaceLabels.js";
+import { displaySeoScore } from "../../../shared/seoDisplay.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { fetchSeoDashboard } from "./seoDashboardApi.js";
 
@@ -178,7 +179,7 @@ export function SeoDashboardPage() {
             <KpiCard label="Impressions" value={kpis.impressions ?? "Not available"} />
             <KpiCard label="CTR" value={percent(kpis.ctr)} />
             <KpiCard label="Avg position" value={kpis.averagePosition || "—"} />
-            <KpiCard label="SEO score" value={kpis.seoScore ?? "No audit"} />
+            <KpiCard label="SEO score" value={displaySeoScore(kpis.seoScore, selectedWebsite)} />
             <KpiCard change={`${kpis.rankingMovement.improved} up · ${kpis.rankingMovement.declined} down`} changeTone={kpis.rankingMovement.declined > kpis.rankingMovement.improved ? "negative" : "positive"} label="Top 10 keywords" value={kpis.rankingMovement.top10} />
             <KpiCard change={`${kpis.tasks.overdue} overdue`} changeTone={kpis.tasks.overdue ? "negative" : "positive"} label="Open tasks" value={kpis.tasks.open} />
           </section>
