@@ -113,6 +113,8 @@ export class AiService {
         },
       });
       request = await this.repository.updateRequest(request.id, {
+        provider: result.provider ?? this.provider.name,
+        model: result.model ?? this.provider.model,
         status: "completed",
         outputText: withAnalystContext(result.text, client, input),
         outputPayload: jsonValue({

@@ -13,11 +13,11 @@ import {
 import { assertPublicTarget } from "./_shared/ssrf.js";
 
 const read = [
-    "website:manage_all",
-    "website:manage_assigned",
-    "website:view_assigned",
-    "website:view_own_safe",
-  ],
+  "website:manage_all",
+  "website:manage_assigned",
+  "website:view_assigned",
+  "website:view_own_safe",
+],
   manage = ["website:manage_all", "website:manage_assigned"];
 
 const BLOCKED_EXT = /\.(?:7z|avi|css|csv|docx?|gif|gz|ico|jpe?g|js|json|mov|mp3|mp4|pdf|png|pptx?|rar|rss|svg|tar|webp|woff2?|xlsx?|xml|zip)$/i;
@@ -44,9 +44,9 @@ async function assertPublicUrl(url: URL) {
       url,
       hasDenoDns
         ? async (hostname) => {
-            const resolved = await resolvePublicDns(hostname);
-            return resolved && resolved.length ? resolved : [];
-          }
+          const resolved = await resolvePublicDns(hostname);
+          return resolved && resolved.length ? resolved : [];
+        }
         : undefined,
     );
   } catch (error) {
@@ -54,7 +54,8 @@ async function assertPublicUrl(url: URL) {
   }
 }
 
-function summarize(crawlRun: { checks: any[]; diagnostics?: any }) {
+function summarize(crawlRun: { checks?: any[]; diagnostics?: any }) {
+  const hasChecksArray = Array.isArray(crawlRun.checks);
   const openChecks = (crawlRun.checks ?? []).filter((check) => check.status === "open" && check.severity !== "info");
   const counts = {
     total: openChecks.length,
@@ -63,9 +64,9 @@ function summarize(crawlRun: { checks: any[]; diagnostics?: any }) {
     medium: openChecks.filter((check) => check.severity === "medium").length,
     low: openChecks.filter((check) => check.severity === "low").length,
   };
-  const score = openChecks.length === (crawlRun.checks ?? []).filter((c) => c.status === "open").length && crawlRun.diagnostics?.score != null
-    ? Number(crawlRun.diagnostics.score)
-    : scoreFromChecks(openChecks);
+  const score = hasChecksArray
+    ? scoreFromChecks(openChecks)
+    : (crawlRun.diagnostics?.score != null ? Number(crawlRun.diagnostics.score) : 100);
   return { score, checks: counts };
 }
 
@@ -96,6 +97,40 @@ async function run(db: SupabaseClient, id: string) {
     })),
     checks: allChecks,
   };
+}
+
+async function hydrateRunsBatch(db: SupabaseClient, runs: any[]) {
+  if (!runs.length) return [];
+  const runIds = runs.map((r) => r.id);
+  const [urlsRes, checksRes] = await Promise.all([
+    db.from("CrawledUrl").select("id,crawlRunId,url,statusCode,title,metaDescription,h1,isIndexable,wordCount,loadTimeMs,depth,signals").in("crawlRunId", runIds),
+    db.from("TechnicalCheck").select("id,crawlRunId,crawledUrlId,status,checkType,severity,description,recommendation").in("crawlRunId", runIds),
+  ]);
+  if (urlsRes.error) throw urlsRes.error;
+  if (checksRes.error) throw checksRes.error;
+  const urlsByRun = new Map<string, any[]>();
+  const checksByRun = new Map<string, any[]>();
+  const checksByUrl = new Map<string, any[]>();
+  for (const ch of checksRes.data ?? []) {
+    const rArr = checksByRun.get(ch.crawlRunId) ?? [];
+    rArr.push(ch);
+    checksByRun.set(ch.crawlRunId, rArr);
+    if (ch.crawledUrlId) {
+      const uArr = checksByUrl.get(ch.crawledUrlId) ?? [];
+      uArr.push(ch);
+      checksByUrl.set(ch.crawledUrlId, uArr);
+    }
+  }
+  for (const u of urlsRes.data ?? []) {
+    const rArr = urlsByRun.get(u.crawlRunId) ?? [];
+    rArr.push({ ...u, checks: checksByUrl.get(u.id) ?? [] });
+    urlsByRun.set(u.crawlRunId, rArr);
+  }
+  return runs.map((item) => ({
+    ...item,
+    crawledUrls: urlsByRun.get(item.id) ?? [],
+    checks: checksByRun.get(item.id) ?? [],
+  }));
 }
 
 function buildComparison(runs: any[]) {
@@ -185,7 +220,63 @@ function normalizeInternalLink(rawHref: string, baseUrl: string, origin: string)
   }
 }
 
-async function crawlSiteEdge(domain: string, maxPages = 8) {
+function equivalentSiteOrigin(candidateUrl: string, effectiveOrigin: string) {
+  try {
+    const cand = new URL(candidateUrl);
+    const eff = new URL(effectiveOrigin);
+    if (cand.protocol !== eff.protocol) return false;
+    return cand.host.replace(/^www\./i, "") === eff.host.replace(/^www\./i, "");
+  } catch {
+    return false;
+  }
+}
+
+function alignUrlToEffectiveOrigin(candidateUrl: string, effectiveOrigin: string) {
+  try {
+    const parsed = new URL(candidateUrl);
+    const eff = new URL(effectiveOrigin);
+    if (parsed.host.replace(/^www\./i, "") !== eff.host.replace(/^www\./i, "")) return candidateUrl;
+    parsed.protocol = eff.protocol;
+    parsed.host = eff.host;
+    return parsed.href;
+  } catch {
+    return candidateUrl;
+  }
+}
+
+async function collectSitemapUrls(
+  candidates: string[],
+  effectiveOrigin: string,
+  targetUrls: Set<string>,
+  visitedSitemaps = new Set<string>(),
+  depth = 0,
+) {
+  for (const smUrl of candidates.slice(0, depth === 0 ? 4 : 6)) {
+    const normalizedSm = alignUrlToEffectiveOrigin(smUrl, effectiveOrigin);
+    if (visitedSitemaps.has(normalizedSm) || !equivalentSiteOrigin(normalizedSm, effectiveOrigin)) continue;
+    visitedSitemaps.add(normalizedSm);
+    try {
+      const parsedSm = new URL(normalizedSm);
+      const smRes = await fetchPublicWithRedirects(parsedSm);
+      if (!smRes.response.ok) continue;
+      const xml = await readBodyCapped(smRes.response, 1_000_000).catch(() => "");
+      if (!xml || !/<urlset|<sitemapindex/i.test(xml)) continue;
+      const parsed = parseSitemapXml(xml);
+      if (parsed.isIndex && parsed.childSitemaps?.length && depth < 2) {
+        await collectSitemapUrls(parsed.childSitemaps, effectiveOrigin, targetUrls, visitedSitemaps, depth + 1);
+      }
+      for (const u of parsed.urls.slice(0, 150)) {
+        if (equivalentSiteOrigin(u, effectiveOrigin)) {
+          targetUrls.add(alignUrlToEffectiveOrigin(u, effectiveOrigin));
+        }
+      }
+    } catch {
+      // Non-fatal sitemap failure
+    }
+  }
+}
+
+async function crawlSiteEdge(domain: string, maxPages = 12) {
   const start = startingUrl(domain);
   await assertPublicUrl(start);
 
@@ -221,22 +312,10 @@ async function crawlSiteEdge(domain: string, maxPages = 8) {
   }
 
   const sitemapUrls = new Set<string>();
-  const sitemapCandidates = robots.sitemaps.length ? robots.sitemaps.slice(0, 2) : [`${effectiveOrigin}/sitemap.xml`];
-  for (const smUrl of sitemapCandidates) {
-    try {
-      const parsedSm = new URL(smUrl);
-      if (parsedSm.origin !== effectiveOrigin) continue;
-      const smRes = await fetchPublicWithRedirects(parsedSm);
-      if (!smRes.response.ok) continue;
-      const xml = await readBodyCapped(smRes.response, 1_000_000).catch(() => "");
-      if (xml && /<urlset|<sitemapindex/i.test(xml)) {
-        const parsed = parseSitemapXml(xml);
-        parsed.urls.slice(0, 100).forEach((u) => sitemapUrls.add(u));
-      }
-    } catch {
-      // Non-fatal sitemap failure
-    }
-  }
+  const sitemapCandidates = robots.sitemaps.length
+    ? robots.sitemaps
+    : [`${effectiveOrigin}/sitemap.xml`, `${effectiveOrigin}/sitemap_index.xml`];
+  await collectSitemapUrls(sitemapCandidates, effectiveOrigin, sitemapUrls);
 
   const rootSignals = extractHtmlSignals(rootHtml, {
     requestedUrl: start.href,
@@ -255,68 +334,102 @@ async function crawlSiteEdge(domain: string, maxPages = 8) {
   const visited = new Set([start.href, rootSignals.url]);
   const queue: { url: string; depth: number }[] = [];
 
-  for (const href of rootSignals.links) {
-    const norm = normalizeInternalLink(href, rootSignals.url, effectiveOrigin);
-    if (norm && !visited.has(norm) && !queue.some((q) => q.url === norm)) {
-      queue.push({ url: norm, depth: 1 });
+  const enqueueCandidate = (candidate: string, depth: number) => {
+    const aligned = alignUrlToEffectiveOrigin(candidate, effectiveOrigin);
+    const norm = normalizeInternalLink(aligned, rootSignals.url, effectiveOrigin);
+    if (norm && !visited.has(norm) && !queue.some((q) => q.url === norm) && queue.length < maxPages * 3) {
+      queue.push({ url: norm, depth });
     }
-  }
+  };
+
+  for (const href of rootSignals.links) enqueueCandidate(href, 1);
+  for (const smUrl of sitemapUrls) enqueueCandidate(smUrl, 1);
 
   while (queue.length && pages.length < maxPages) {
-    const next = queue.shift()!;
-    if (visited.has(next.url)) continue;
-    visited.add(next.url);
-    try {
-      const started = performance.now();
-      const fetched = await fetchPublicWithRedirects(new URL(next.url));
-      const ctype = fetched.response.headers?.get?.("content-type") ?? "";
-      const body = /html|text|^\s*$/i.test(ctype) ? await readBodyCapped(fetched.response).catch(() => "") : "";
-      const loadMs = Math.round(performance.now() - started);
-      const signals = extractHtmlSignals(body, {
-        requestedUrl: next.url,
-        finalUrl: fetched.finalUrl,
-        statusCode: fetched.response.status,
-        xRobotsTag: fetched.response.headers?.get?.("x-robots-tag") ?? "",
-        loadTimeMs: loadMs,
-        depth: next.depth,
-        redirectChain: fetched.redirectChain,
-        redirected: fetched.redirectChain.length > 0 || fetched.finalUrl !== next.url,
-        sitemapUrls,
-      });
-      signals.robotsBlocked = isUrlBlockedByRobots(signals.url, robots);
-      pages.push(signals);
-      visited.add(signals.url);
-    } catch {
-      pages.push({
-        url: next.url,
-        statusCode: 0,
-        title: "",
-        metaDescription: "",
-        h1: "",
-        h1Count: 0,
-        h2s: [],
-        h3s: [],
-        headingHierarchySkipped: false,
-        canonicalUrl: null,
-        isIndexable: false,
-        wordCount: 0,
-        bodySnippet: "",
-        loadTimeMs: 0,
-        depth: next.depth,
-        redirected: false,
-        redirectChain: [],
-        missingAltImages: 0,
-        missingAltSrcs: [],
-        hasViewport: false,
-        hasJsonLd: false,
-        invalidJsonLdCount: 0,
-        schemaTypes: [],
-        missingOpenGraph: [],
-        mixedContentUrls: [],
-        robotsBlocked: isUrlBlockedByRobots(next.url, robots),
-        sitemapIncluded: sitemapUrls.size ? sitemapUrls.has(next.url) : null,
-        links: [],
-      });
+    const remaining = maxPages - pages.length;
+    const batch: { url: string; depth: number }[] = [];
+    while (queue.length && batch.length < Math.min(4, remaining)) {
+      const next = queue.shift()!;
+      if (!visited.has(next.url)) {
+        visited.add(next.url);
+        batch.push(next);
+      }
+    }
+    if (!batch.length) continue;
+
+    const batchResults = await Promise.all(
+      batch.map(async (next) => {
+        try {
+          const started = performance.now();
+          let fetched;
+          try {
+            fetched = await fetchPublicWithRedirects(new URL(next.url));
+          } catch {
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            fetched = await fetchPublicWithRedirects(new URL(next.url));
+          }
+          const ctype = fetched.response.headers?.get?.("content-type") ?? "";
+          const body = /html|text|^\s*$/i.test(ctype) ? await readBodyCapped(fetched.response).catch(() => "") : "";
+          const loadMs = Math.round(performance.now() - started);
+          const signals = extractHtmlSignals(body, {
+            requestedUrl: next.url,
+            finalUrl: fetched.finalUrl,
+            statusCode: fetched.response.status,
+            xRobotsTag: fetched.response.headers?.get?.("x-robots-tag") ?? "",
+            loadTimeMs: loadMs,
+            depth: next.depth,
+            redirectChain: fetched.redirectChain,
+            redirected: fetched.redirectChain.length > 0 || fetched.finalUrl !== next.url,
+            sitemapUrls,
+          });
+          signals.robotsBlocked = isUrlBlockedByRobots(signals.url, robots);
+          return { ok: true as const, signals, next };
+        } catch {
+          return { ok: false as const, next };
+        }
+      }),
+    );
+
+    for (const item of batchResults) {
+      if (pages.length >= maxPages) break;
+      if (item.ok) {
+        pages.push(item.signals);
+        visited.add(item.signals.url);
+        if (item.next.depth < 2 && pages.length + queue.length < maxPages * 2) {
+          for (const href of item.signals.links ?? []) enqueueCandidate(href, item.next.depth + 1);
+        }
+      } else {
+        pages.push({
+          url: item.next.url,
+          statusCode: 0,
+          title: "",
+          metaDescription: "",
+          h1: "",
+          h1Count: 0,
+          h2s: [],
+          h3s: [],
+          headingHierarchySkipped: false,
+          canonicalUrl: null,
+          isIndexable: false,
+          wordCount: 0,
+          bodySnippet: "",
+          loadTimeMs: 0,
+          depth: item.next.depth,
+          redirected: false,
+          redirectChain: [],
+          missingAltImages: 0,
+          missingAltSrcs: [],
+          hasViewport: false,
+          hasJsonLd: false,
+          invalidJsonLdCount: 0,
+          schemaTypes: [],
+          missingOpenGraph: [],
+          mixedContentUrls: [],
+          robotsBlocked: isUrlBlockedByRobots(item.next.url, robots),
+          sitemapIncluded: sitemapUrls.size ? sitemapUrls.has(item.next.url) : null,
+          links: [],
+        });
+      }
     }
   }
 
@@ -343,7 +456,7 @@ export async function auditRoutes(
         .order("startedAt", { ascending: false })
         .limit(20);
       if (error) throw error;
-      const detailedRuns = await Promise.all((data ?? []).map((item) => run(db, item.id)));
+      const detailedRuns = await hydrateRunsBatch(db, data ?? []);
       return {
         status: 200,
         payload: {
@@ -370,7 +483,7 @@ export async function auditRoutes(
       const { error } = await db.from("CrawlRun").insert(record);
       if (error) throw error;
       try {
-        const crawlResult = await crawlSiteEdge(w.domain, 8);
+        const crawlResult = await crawlSiteEdge(w.domain, 12);
         const evaluated = evaluateCrawledSite(crawlResult);
 
         const urlRows: any[] = [];
@@ -393,6 +506,7 @@ export async function auditRoutes(
             loadTimeMs: page.loadTimeMs ?? null,
             depth: page.depth ?? 0,
             signals: {
+              isClientRendered: Boolean(page.isClientRendered),
               h1Count: page.h1Count ?? 0,
               h2s: page.h2s ?? [],
               h3s: page.h3s ?? [],
@@ -525,7 +639,21 @@ export async function auditRoutes(
         .select("*")
         .single();
       if (e) throw e;
-      return { status: 200, payload: { check: data } };
+      const { data: runChecks, error: rcErr } = await db
+        .from("TechnicalCheck")
+        .select("*")
+        .eq("crawlRunId", check.crawlRunId);
+      if (rcErr) throw rcErr;
+      const nextSummary = summarize({ checks: runChecks ?? [], diagnostics: r.diagnostics });
+      await db
+        .from("CrawlRun")
+        .update({ diagnostics: { ...(r.diagnostics ?? {}), score: nextSummary.score } })
+        .eq("id", check.crawlRunId);
+      await db
+        .from("Website")
+        .update({ seoScore: nextSummary.score })
+        .eq("id", w.id);
+      return { status: 200, payload: { check: data, summary: nextSummary } };
     }
     if (req.method === "POST" && cm[2] === "create-task") {
       const id = crypto.randomUUID();

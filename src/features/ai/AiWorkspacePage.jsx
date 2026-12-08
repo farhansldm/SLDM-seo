@@ -206,12 +206,30 @@ export function AiWorkspacePage() {
 
               {selected.outputPayload?.version === 1 && selected.outputPayload.evidence?.length ? (
                 <details className="ai-evidence">
-                  <summary>{selected.outputPayload.evidence.length} workspace evidence records</summary>
-                  <ul>
-                    {selected.outputPayload.evidence.map((row) => (
-                      <li key={row.id}><strong>{row.id}: {row.label}</strong><div>{row.value}</div></li>
-                    ))}
-                  </ul>
+                  <summary>{selected.outputPayload.evidence.length} categorized workspace evidence records</summary>
+                  {Object.entries(
+                    selected.outputPayload.evidence.reduce((acc, row) => {
+                      const cat = row.category || "Workspace Evidence";
+                      if (!acc[cat]) acc[cat] = [];
+                      acc[cat].push(row);
+                      return acc;
+                    }, {}),
+                  ).map(([category, rows]) => (
+                    <div key={category} className="ai-evidence-group">
+                      <h4>{category}</h4>
+                      <ul>
+                        {rows.map((row) => (
+                          <li key={row.id}>
+                            <strong>{row.id}: {row.label}</strong>{" "}
+                            <Badge tone={row.verified === false ? "warning" : "info"}>
+                              {row.verified === false ? "Manual watchlist (unverified)" : "Verified workspace record"}
+                            </Badge>
+                            <div>{row.value}</div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
                 </details>
               ) : null}
 

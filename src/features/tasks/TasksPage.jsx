@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Bell, Columns3, List, MessageSquare, Paperclip, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { countLabel, formatDateTime } from "../../lib/formatDate.js";
+import { countLabel, dueDateLabel, formatDateTime } from "../../lib/formatDate.js";
 import { taskStatusLabel } from "../../lib/workspaceLabels.js";
 
 import { Alert, Badge, Button, ContextSummary, Dialog, Drawer, EmptyState, ErrorState, Input, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
@@ -33,12 +33,15 @@ function formatDate(value) {
   return formatDateTime(value, "No deadline");
 }
 
-function dueLabel(value) {
-  if (!value) return "No deadline";
-  const days = Math.ceil((new Date(value) - new Date()) / 86400000);
-  if (days < 0) return `${Math.abs(days)}d overdue`;
-  if (days === 0) return "Due today";
-  return `Due in ${days}d`;
+function toIsoDeadline(value) {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+function priorityLabel(priority) {
+  const clean = String(priority ?? "medium").trim();
+  return clean ? `${clean[0].toUpperCase()}${clean.slice(1)}` : "Medium";
 }
 
 function priorityTone(priority) {
@@ -155,6 +158,7 @@ export function TasksPage() {
 
   async function submitTask(event) {
     event.preventDefault();
+    if (isLoading) return;
     await run(async () => {
       if (!clientId) throw new Error("Select a client from the workspace header first");
       const response = await createTask({
@@ -162,7 +166,7 @@ export function TasksPage() {
         clientId,
         websiteId: websiteId || null,
         assignedTo: form.assignedTo || null,
-        deadline: form.deadline || null,
+        deadline: toIsoDeadline(form.deadline),
       });
       setForm(emptyTask);
       setCreateOpen(false);
@@ -192,21 +196,33 @@ export function TasksPage() {
 
   async function addComment() {
     await run(async () => {
-      await addTaskComment(selected.id, comment);
+      const response = await addTaskComment(selected.id, comment);
       setComment("");
-      await openTask(selected.id);
+      if (response.task) {
+        setSelected(response.task);
+        setAssigneeId(response.task.assignedTo ?? "");
+      } else {
+        await openTask(selected.id);
+      }
       notify("Comment added", "success");
     });
   }
 
   async function addAttachment() {
     await run(async () => {
+      const raw = fileUrl.trim();
+      const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
       let url;
-      try { url = new URL(fileUrl); } catch { throw new Error("Attachment must be an http or https URL"); }
+      try { url = new URL(candidate); } catch { throw new Error("Attachment must be an http or https URL"); }
       if (!["http:", "https:"].includes(url.protocol)) throw new Error("Attachment must be an http or https URL");
-      await addTaskAttachment(selected.id, fileUrl);
+      const response = await addTaskAttachment(selected.id, candidate);
       setFileUrl("");
-      await openTask(selected.id);
+      if (response.task) {
+        setSelected(response.task);
+        setAssigneeId(response.task.assignedTo ?? "");
+      } else {
+        await openTask(selected.id);
+      }
       notify("Attachment added", "success");
     });
   }
@@ -312,9 +328,9 @@ export function TasksPage() {
               <div className="task-board-column">
                 {column.tasks.length ? column.tasks.map((task) => (
                   <button key={task.id} onClick={() => run(() => openTask(task.id))} type="button">
-                    <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>
+                    <Badge tone={priorityTone(task.priority)}>{priorityLabel(task.priority)}</Badge>
                     <strong>{task.title}</strong>
-                    <small>{task.client?.companyName ?? "Client"} · {dueLabel(task.deadline)}</small>
+                    <small>{task.client?.companyName ?? "Client"} · {dueDateLabel(task.deadline)}</small>
                   </button>
                 )) : <EmptyState description="No tasks in this column." title="Empty" />}
               </div>
@@ -331,10 +347,10 @@ export function TasksPage() {
             <div className="task-list-modern">
               {visibleTasks.map((task) => (
                 <button className="task-list-row" key={task.id} onClick={() => run(() => openTask(task.id))} type="button">
-                  <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>
+                  <Badge tone={priorityTone(task.priority)}>{priorityLabel(task.priority)}</Badge>
                   <span><strong>{task.title}</strong><small>{task.client?.companyName ?? "Client"}{task.website?.domain ? ` · ${task.website.domain}` : ""}</small></span>
                   <Badge tone={statusTone(task.status)}>{taskStatusLabel(task.status)}</Badge>
-                  <span>{dueLabel(task.deadline)}</span>
+                  <span>{dueDateLabel(task.deadline)}</span>
                 </button>
               ))}
             </div>
@@ -346,7 +362,7 @@ export function TasksPage() {
         {selected ? (
           <div className="task-drawer">
             <div className="task-drawer-meta">
-              <Badge tone={priorityTone(selected.priority)}>{selected.priority}</Badge>
+              <Badge tone={priorityTone(selected.priority)}>{priorityLabel(selected.priority)}</Badge>
               <StatusIndicator label={taskStatusLabel(selected.status)} status={statusTone(selected.status)} />
               <span>{formatDate(selected.deadline)}</span>
             </div>
@@ -362,7 +378,7 @@ export function TasksPage() {
                   {assignableTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}
                 </Select>
                 {!assignableTeam.length ? <p className="field-hint">Nobody is assigned to this client yet. <Link to="/clients">Invite a manager or employee</Link> from the client team tab, then assign the task.</p> : null}
-                <Button onClick={changeAssignee} size="sm" variant="secondary">Update</Button>
+                <Button disabled={isLoading || assigneeId === (selected.assignedTo ?? "")} onClick={changeAssignee} size="sm" variant="secondary">Save assignee</Button>
               </div>
             ) : null}
 
@@ -382,7 +398,7 @@ export function TasksPage() {
               {selected.attachments?.length ? selected.attachments.map((item) => (
                 <a href={item.fileUrl} key={item.id} rel="noreferrer" target="_blank">{item.fileUrl}</a>
               )) : <EmptyState description="Add reference URLs for briefs, sheets, or screenshots." title="No attachments" />}
-              <Input label="Attachment URL" onChange={(event) => setFileUrl(event.target.value)} type="url" value={fileUrl} />
+              <Input label="Attachment URL" onChange={(event) => setFileUrl(event.target.value)} placeholder="https://example.com/brief" type="text" value={fileUrl} />
               <Button disabled={!fileUrl || isLoading} icon={Paperclip} onClick={addAttachment} size="sm">Add attachment</Button>
             </section>
 

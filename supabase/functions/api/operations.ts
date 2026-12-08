@@ -75,6 +75,52 @@ async function task(db: SupabaseClient, id: string) {
   };
 }
 
+async function hydrateTasksBatch(db: SupabaseClient, taskRows: Record<string, unknown>[]) {
+  if (!taskRows.length) return [];
+  const taskIds = taskRows.map((x) => String(x.id));
+  const clientIds = [...new Set(taskRows.map((x) => String(x.clientId)).filter(Boolean))];
+  const websiteIds = [...new Set(taskRows.map((x) => x.websiteId).filter(Boolean).map(String))];
+
+  const [cRes, aRes, clRes, wRes] = await Promise.all([
+    db.from("TaskComment").select("*").in("taskId", taskIds),
+    db.from("TaskAttachment").select("*").in("taskId", taskIds),
+    clientIds.length ? db.from("Client").select("*").in("id", clientIds) : Promise.resolve({ data: [], error: null }),
+    websiteIds.length ? db.from("Website").select("id, domain, clientId").in("id", websiteIds) : Promise.resolve({ data: [], error: null }),
+  ]);
+  for (const res of [cRes, aRes, clRes, wRes]) if (res.error) throw res.error;
+
+  const authorIds = [...new Set((cRes.data ?? []).map((comment) => comment.authorId).filter(Boolean))];
+  const authors = authorIds.length
+    ? await db.from("User").select("id, fullName, email").in("id", authorIds)
+    : { data: [], error: null };
+  if (authors.error) throw authors.error;
+
+  const authorMap = new Map((authors.data ?? []).map((author) => [author.id, author]));
+  const clientMap = new Map((clRes.data ?? []).map((c) => [c.id, c]));
+  const websiteMap = new Map((wRes.data ?? []).map((w) => [w.id, w]));
+  const commentsByTask = new Map<string, any[]>();
+  const attachByTask = new Map<string, any[]>();
+
+  for (const comment of cRes.data ?? []) {
+    const arr = commentsByTask.get(comment.taskId) ?? [];
+    arr.push({ ...comment, author: authorMap.get(comment.authorId) ?? null });
+    commentsByTask.set(comment.taskId, arr);
+  }
+  for (const att of aRes.data ?? []) {
+    const arr = attachByTask.get(att.taskId) ?? [];
+    arr.push(att);
+    attachByTask.set(att.taskId, arr);
+  }
+
+  return taskRows.map((row) => ({
+    ...row,
+    client: clientMap.get(row.clientId) ?? null,
+    website: row.websiteId ? websiteMap.get(row.websiteId) ?? null : null,
+    comments: commentsByTask.get(String(row.id)) ?? [],
+    attachments: attachByTask.get(String(row.id)) ?? [],
+  }));
+}
+
 async function assertTask(db: SupabaseClient, user: AppUser, id: string) {
   const t = await task(db, id),
     ids = clientsFor(user);
@@ -112,15 +158,18 @@ async function assertAssignee(db: SupabaseClient, user: AppUser, clientId: strin
 
 async function notifyAssignment(db: SupabaseClient, userId: string | null, taskRecord: { id: string; title: string }) {
   if (!userId) return;
-  const { error } = await db.from("Notification").insert({
-    id: crypto.randomUUID(),
-    userId,
-    title: "Task assigned",
-    message: `Assigned to "${taskRecord.title}"`,
-    link: "/tasks",
-    isRead: false,
-  });
-  if (error) throw error;
+  try {
+    const { error } = await db.from("Notification").insert({
+      id: crypto.randomUUID(),
+      userId,
+      message: `Task assigned: "${taskRecord.title}"`,
+      link: "/tasks",
+      isRead: false,
+    });
+    if (error) console.error("notifyAssignment error:", error);
+  } catch (err) {
+    console.error("notifyAssignment failed:", err);
+  }
 }
 
 async function syncDeadlineAlert(db: SupabaseClient, agencyId: string, taskRecord: Record<string, unknown>) {
@@ -130,29 +179,37 @@ async function syncDeadlineAlert(db: SupabaseClient, agencyId: string, taskRecor
   const horizonMs = 48 * 3600 * 1000;
   if (dueTime - Date.now() > horizonMs) return;
 
+  const title = `Task deadline: ${String(taskRecord.title ?? "Untitled").slice(0, 120)}`;
   const message = `Task "${String(taskRecord.title ?? "Untitled")}" is due soon`;
-  const { data: existing } = await db
-    .from("Alert")
-    .select("id")
-    .eq("agencyId", agencyId)
-    .eq("clientId", String(taskRecord.clientId))
-    .eq("type", "task_deadline")
-    .eq("status", "open")
-    .eq("message", message)
-    .maybeSingle();
-  if (existing) return;
+  try {
+    const { data: existing } = await db
+      .from("Alert")
+      .select("id")
+      .eq("agencyId", agencyId)
+      .eq("clientId", String(taskRecord.clientId))
+      .eq("alertType", "task_deadline")
+      .eq("status", "open")
+      .eq("entityId", String(taskRecord.id))
+      .maybeSingle();
+    if (existing) return;
 
-  const { error } = await db.from("Alert").insert({
-    id: crypto.randomUUID(),
-    agencyId,
-    clientId: taskRecord.clientId,
-    websiteId: taskRecord.websiteId ?? null,
-    type: "task_deadline",
-    severity: dueTime < Date.now() ? "high" : "medium",
-    message,
-    status: "open",
-  });
-  if (error) throw error;
+    const { error } = await db.from("Alert").insert({
+      id: crypto.randomUUID(),
+      agencyId,
+      clientId: taskRecord.clientId,
+      websiteId: taskRecord.websiteId ?? null,
+      alertType: "task_deadline",
+      severity: dueTime < Date.now() ? "high" : "medium",
+      title,
+      message,
+      status: "open",
+      entityType: "task",
+      entityId: String(taskRecord.id),
+    });
+    if (error) console.error("syncDeadlineAlert error:", error);
+  } catch (err) {
+    console.error("syncDeadlineAlert failed:", err);
+  }
 }
 
 export async function taskRoutes(
@@ -191,7 +248,7 @@ export async function taskRoutes(
     return {
       status: 200,
       payload: {
-        tasks: await Promise.all((data ?? []).map((x) => task(db, x.id))),
+        tasks: await hydrateTasksBatch(db, data ?? []),
       },
     };
   }
@@ -352,7 +409,10 @@ export async function taskRoutes(
       if (error) throw error;
       return {
         status: 201,
-        payload: { [tm[2] === "comments" ? "comment" : "attachment"]: data },
+        payload: {
+          [tm[2] === "comments" ? "comment" : "attachment"]: data,
+          task: await task(db, tm[1]),
+        },
       };
     }
   }

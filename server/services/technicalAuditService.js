@@ -278,6 +278,11 @@ export class TechnicalAuditService {
       status: resolved ? "resolved" : "open",
       resolvedAt: resolved ? new Date() : null,
     });
-    return { check: updated };
+    const run = await this.repository.findCrawlRun(check.crawledUrl.crawlRunId);
+    const summary = run ? summarizeRun(run) : null;
+    if (summary && typeof this.repository.updateWebsiteScore === "function") {
+      await this.repository.updateWebsiteScore(website.id, summary.score);
+    }
+    return { check: updated, ...(summary ? { summary } : {}) };
   }
 }

@@ -105,6 +105,10 @@ export class PrismaAuditRepository {
     return this.client.technicalCheck.update({ where: { id: checkId }, data });
   }
 
+  updateWebsiteScore(websiteId, seoScore) {
+    return this.client.website.update({ where: { id: websiteId }, data: { seoScore } });
+  }
+
   createTaskFromCheck({ clientId, websiteId, createdBy, title, priority }) {
     return this.client.task.create({
       data: {

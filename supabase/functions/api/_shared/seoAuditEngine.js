@@ -63,6 +63,7 @@ export function parseRobotsTxt(text, targetAgents = ["sldmseoaudit", "googlebot"
   }
 
   return {
+    found: Boolean(String(text ?? "").trim().length > 0),
     sitemaps: [...new Set(sitemaps)],
     rules: matchedRules,
     hasDisallowAll: matchedRules.some((rule) => rule.type === "disallow" && rule.pattern === "/"),
@@ -356,7 +357,14 @@ export function evaluateCrawledSite({
       }
     }
 
-    if (!h1Count) {
+    if (page.isClientRendered) {
+      checks.push(issue(
+        "client_rendered_content",
+        "medium",
+        "Page renders content via client-side JavaScript (<div id=\"root\">), leaving raw HTML without server-rendered <h1> or body copy.",
+        "Enable pre-rendering or server-side rendering (SSR/SSG) so search bots receive immediate <h1> and primary service copy without waiting for JS execution.",
+      ));
+    } else if (!h1Count) {
       checks.push(issue(
         "missing_h1",
         "medium",
@@ -381,7 +389,7 @@ export function evaluateCrawledSite({
       ));
     }
 
-    if (page.statusCode === 200 && (page.wordCount ?? 0) < 300) {
+    if (page.statusCode === 200 && !page.isClientRendered && (page.wordCount ?? 0) < 300) {
       checks.push(issue(
         "thin_content",
         "medium",
@@ -409,18 +417,18 @@ export function evaluateCrawledSite({
       ));
     }
 
-    if (page.loadTimeMs > 2500) {
-      checks.push(issue(
-        "slow_page",
-        "high",
-        `Server/HTML response took ${page.loadTimeMs} ms (> 2,500 ms target).`,
-        "Enable full-page caching, optimize TTFB, compress responses, and reduce render-blocking assets.",
-      ));
-    } else if (page.loadTimeMs > 1500) {
+    if (page.loadTimeMs > 5000) {
       checks.push(issue(
         "slow_page",
         "medium",
-        `Server/HTML response took ${page.loadTimeMs} ms (> 1,500 ms target).`,
+        `Server/HTML response took ${page.loadTimeMs} ms (> 5,000 ms critical latency).`,
+        "Enable full-page caching, optimize TTFB, compress responses, and reduce render-blocking assets.",
+      ));
+    } else if (page.loadTimeMs > 2800) {
+      checks.push(issue(
+        "slow_page",
+        "low",
+        `Server/HTML response took ${page.loadTimeMs} ms (> 2,800 ms target).`,
         "Review server caching/CDN configuration to bring TTFB under 800 ms.",
       ));
     }

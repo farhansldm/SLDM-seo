@@ -2,7 +2,8 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { authenticate, clientsFor, requirePermission, type AppUser } from "./_shared/auth.ts";
 import { assertClient, assertWebsite } from "./_shared/data.ts";
 import { body, HttpError, requiredString } from "./_shared/http.ts";
-import { generateRichWorkspaceDraft, workflows } from "./_shared/seo-analyst.js";
+import { generateHybridWorkspaceDraft, workflows } from "./_shared/seo-analyst.js";
+import { taskStatusLabel } from "./_shared/seoDisplay.js";
 import { loadSeoWorkspaceContext } from "./_shared/seo-evidence.ts";
 
 async function visibleAgencyClientIds(db: SupabaseClient, user: AppUser) {
@@ -54,7 +55,7 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, start: 
   const [keywordsRes, crawlRes] = await Promise.all([
     websiteIds.length ? db.from("Keyword").select("id, keyword").in("websiteId", websiteIds) : Promise.resolve({ data: [], error: null }),
     websiteIds.length
-      ? db.from("CrawlRun").select("id, websiteId").in("websiteId", websiteIds).eq("status", "completed").order("completedAt", { ascending: false }).limit(5)
+      ? db.from("CrawlRun").select("id, websiteId").in("websiteId", websiteIds).eq("status", "completed").order("completedAt", { ascending: false }).limit(25)
       : Promise.resolve({ data: [], error: null }),
   ]);
   if (keywordsRes.error) throw keywordsRes.error;
@@ -62,7 +63,11 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, start: 
 
   const keywordMap = new Map<string, string>((keywordsRes.data ?? []).map((k: any) => [k.id, k.keyword]));
   const keywordIds = [...keywordMap.keys()];
-  const runIds = (crawlRes.data ?? []).map((r: any) => r.id);
+  const latestRunBySite = new Map<string, string>();
+  for (const r of crawlRes.data ?? []) {
+    if (r.websiteId && !latestRunBySite.has(r.websiteId)) latestRunBySite.set(r.websiteId, r.id);
+  }
+  const runIds = [...latestRunBySite.values()];
 
   const [rankings, checksRes, backlinksRes] = await Promise.all([
     keywordIds.length
@@ -70,10 +75,10 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, start: 
         .neq("source", "mock").gte("recordedAt", start).lt("recordedAt", end)
       : Promise.resolve({ data: [], error: null }),
     runIds.length
-      ? db.from("TechnicalCheck").select("checkType, severity, description, status").in("crawlRunId", runIds).eq("status", "open")
+      ? db.from("TechnicalCheck").select("checkType, severity, description, status").in("crawlRunId", runIds)
       : Promise.resolve({ data: [], error: null }),
     websiteIds.length
-      ? db.from("Backlink").select("id").in("websiteId", websiteIds).gte("discoveredAt", start).lt("discoveredAt", end)
+      ? db.from("Backlink").select("id, source").in("websiteId", websiteIds).gte("discoveredAt", start).lt("discoveredAt", end)
       : Promise.resolve({ data: [], error: null }),
   ]);
   if (rankings.error) throw rankings.error;
@@ -108,9 +113,15 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, start: 
   if (taskError) throw taskError;
   const inPeriod = tasks ?? [];
   const completed = inPeriod.filter((task) => task.status === "done");
+  const inProgress = inPeriod.filter((task) => task.status === "in_progress");
+  const blocked = inPeriod.filter((task) => task.status === "blocked");
+  const todo = inPeriod.filter((task) => task.status === "todo");
   const open = inPeriod.filter((task) => !["done", "cancelled"].includes(task.status));
 
-  const openChecks = (checksRes.data ?? []).filter((c: any) => c.severity !== "info");
+  const nonInfoChecks = (checksRes.data ?? []).filter((c: any) => c.severity !== "info");
+  const openChecks = nonInfoChecks.filter((c: any) => c.status === "open");
+  const resolvedChecks = nonInfoChecks.filter((c: any) => c.status === "resolved");
+  const verifiedBacklinks = (backlinksRes.data ?? []).filter((b: any) => b.source !== "mock");
   const auditHighlights = openChecks
     .filter((c: any) => ["critical", "high"].includes(c.severity))
     .slice(0, 6)
@@ -118,7 +129,7 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, start: 
 
   const recommendations = [
     ...auditHighlights,
-    ...open.filter((task) => ["urgent", "high"].includes(task.priority)).map((task) => `Priority task: ${task.title}`),
+    ...open.filter((task) => ["urgent", "high"].includes(task.priority)).map((task) => `Priority task (${taskStatusLabel(task.status)}): ${task.title}`),
   ].slice(0, 10);
 
   const days = new Map<string, { date: string; organicTraffic: number; clicks: number; impressions: number }>();
@@ -148,33 +159,54 @@ async function buildReportSnapshot(db: SupabaseClient, clientId: string, start: 
       impressions: trend.length ? trend.reduce((total, day) => total + day.impressions, 0) : null,
       trend,
     },
-    keywords: { improved, declined, tracked: keywordIds.length, topKeywords: topKeywords.slice(0, 15) },
+    keywords: { improved, declined, measured: byKeyword.size, tracked: keywordIds.length, topKeywords: topKeywords.slice(0, 15) },
     technicalHealth: {
       averageScore,
       openIssues: openChecks.length,
+      resolvedIssues: resolvedChecks.length,
       criticalIssues: openChecks.filter((c: any) => ["critical", "high"].includes(c.severity)).length,
       highlights: auditHighlights,
     },
     tasks: {
       completed: completed.length,
       open: open.length,
+      inProgress: inProgress.length,
+      blocked: blocked.length,
+      todo: todo.length,
       completedTitles: completed.slice(0, 12).map((task) => task.title),
-      currentPriorities: open.slice(0, 12).map((task) => ({ title: task.title, priority: task.priority, deadline: task.deadline ?? null })),
+      currentPriorities: open.slice(0, 12).map((task) => ({ title: task.title, priority: task.priority, status: taskStatusLabel(task.status), deadline: task.deadline ?? null })),
     },
-    backlinks: { newLinks: (backlinksRes.data ?? []).length },
+    backlinks: { newLinks: verifiedBacklinks.length },
     recommendations,
   };
 }
 
 function reportSummary(clientName: string, snapshot: any) {
   const score = snapshot.technicalHealth.averageScore;
-  const health = score == null ? "has not been audited yet" : `has an SEO health score of ${score}`;
-  return `${clientName} ${health}. ${snapshot.keywords.improved} tracked keywords improved and ${snapshot.tasks.completed} tasks are complete.`;
+  const openIssues = snapshot.technicalHealth.openIssues ?? 0;
+  const resolvedIssues = snapshot.technicalHealth.resolvedIssues ?? 0;
+  const health = score == null
+    ? "has not been audited yet"
+    : `has a technical SEO health score of ${score} (${openIssues} open audit check${openIssues === 1 ? "" : "s"}${resolvedIssues ? `, ${resolvedIssues} resolved` : ""})`;
+  const kwText = (snapshot.keywords.measured ?? 0) > 0
+    ? `${snapshot.keywords.improved} of ${snapshot.keywords.measured} measured keywords improved`
+    : snapshot.keywords.tracked > 0
+      ? `${snapshot.keywords.tracked} keywords tracked (awaiting ranking measurements)`
+      : "0 tracked keywords improved";
+  const trafficText = snapshot.performance.trend?.length
+    ? `${snapshot.performance.organicTraffic ?? 0} organic sessions`
+    : "organic traffic data not connected yet";
+  const openTasks = snapshot.tasks.open ?? 0;
+  const taskDetail = openTasks ? ` (${snapshot.tasks.inProgress ?? 0} in progress, ${snapshot.tasks.todo ?? 0} to do${snapshot.tasks.blocked ? `, ${snapshot.tasks.blocked} blocked` : ""})` : "";
+  return `${clientName} ${health} and ${trafficText}. ${kwText}, and ${snapshot.tasks.completed} delivery tasks are complete${taskDetail}.`;
 }
 
 function reportDocument(report: any) {
   const data = report.reportData ?? emptyReportData;
   const health = data.technicalHealth?.averageScore;
+  const kwLabel = (data.keywords?.measured ?? 0) > 0 || (data.keywords?.improved ?? 0) > 0
+    ? `${data.keywords?.improved ?? 0} (${data.keywords?.measured ?? data.keywords?.improved ?? 0} measured)`
+    : `${data.keywords?.tracked ?? 0} tracked (awaiting ranking measurements)`;
   const lines = [
     report.title ?? "SEO performance report",
     `Client: ${report.client?.companyName ?? "Client"}`,
@@ -182,11 +214,11 @@ function reportDocument(report: any) {
     "",
     report.summary ?? "",
     "",
-    `SEO health: ${health == null ? "No audit yet" : health}`,
-    `Keywords improved: ${data.keywords?.improved ?? 0}`,
+    `Technical SEO health: ${health == null ? "No audit yet" : `${health} (${data.technicalHealth?.openIssues ?? 0} open audit checks, ${data.technicalHealth?.resolvedIssues ?? 0} resolved)`}`,
+    `Keywords improved: ${kwLabel}`,
     `Keywords declined: ${data.keywords?.declined ?? 0}`,
-    `Completed tasks: ${data.tasks?.completed ?? 0}`,
-    `Open tasks: ${data.tasks?.open ?? 0}`,
+    `Delivery tasks completed: ${data.tasks?.completed ?? 0}`,
+    `Delivery tasks open: ${data.tasks?.open ?? 0} (${data.tasks?.inProgress ?? 0} in progress, ${data.tasks?.todo ?? 0} to do, ${data.tasks?.blocked ?? 0} blocked)`,
   ];
   if (data.tasks?.completedTitles?.length) {
     lines.push("", "Completed work");
@@ -240,6 +272,42 @@ async function hydrateReport(db: SupabaseClient, report: any) {
   };
 }
 
+async function hydrateReportsBatch(db: SupabaseClient, reports: any[]) {
+  if (!reports.length) return [];
+  const clientIds = [...new Set(reports.map((r) => r.clientId).filter(Boolean))];
+  const { data: clientRows, error } = clientIds.length
+    ? await db.from("Client").select("id, companyName, status").in("id", clientIds)
+    : { data: [], error: null };
+  if (error) throw error;
+  const clientMap = new Map((clientRows ?? []).map((c: any) => [c.id, c]));
+  return reports.map((report) => {
+    const client = clientMap.get(report.clientId) ?? { id: report.clientId, companyName: "Client", status: "active" };
+    const source = report.reportData ?? {};
+    return {
+      ...report,
+      client,
+      summary: source.technicalHealth?.averageScore == null && typeof report.summary === "string"
+        ? report.summary.replace(/\bhas an SEO health score of not audited yet\./i, "has not been audited yet.")
+        : report.summary,
+      reportData: {
+        ...emptyReportData,
+        ...source,
+        performance: { ...emptyReportData.performance, ...source.performance },
+        keywords: { ...emptyReportData.keywords, ...source.keywords },
+        technicalHealth: {
+          ...emptyReportData.technicalHealth,
+          ...source.technicalHealth,
+        },
+        tasks: { ...emptyReportData.tasks, ...source.tasks },
+        backlinks: { ...emptyReportData.backlinks, ...source.backlinks },
+        recommendations: Array.isArray(source.recommendations)
+          ? source.recommendations
+          : [],
+      },
+    };
+  });
+}
+
 export async function reportRoutes(
   req: Request,
   path: string,
@@ -269,9 +337,7 @@ export async function reportRoutes(
     return {
       status: 200,
       payload: {
-        reports: await Promise.all(
-          (data ?? []).map((report) => hydrateReport(db, report)),
-        ),
+        reports: await hydrateReportsBatch(db, data ?? []),
       },
     };
   }
@@ -487,12 +553,17 @@ export async function aiRoutes(req: Request, path: string, db: SupabaseClient) {
     const direction = String(input.instructions ?? "").trim();
     const started = Date.now();
     const ctx = await loadSeoWorkspaceContext(db, user, clientId, website, type);
-    const result = generateRichWorkspaceDraft({
+    const denoEnv = (globalThis as { Deno?: { env?: { get?: (key: string) => string | undefined } } }).Deno?.env;
+    const geminiApiKey = denoEnv?.get?.("GEMINI_API_KEY") ?? "";
+    const geminiModel = denoEnv?.get?.("GEMINI_MODEL") ?? "";
+    const result = await generateHybridWorkspaceDraft({
       type,
       client,
       website,
       ...ctx,
       instructions: direction,
+      apiKey: geminiApiKey,
+      model: geminiModel || undefined,
     });
     const record = {
       id: crypto.randomUUID(),
@@ -500,13 +571,20 @@ export async function aiRoutes(req: Request, path: string, db: SupabaseClient) {
       clientId,
       websiteId: input.websiteId ?? null,
       requestType: type,
-      provider: "workspace-evidence",
-      model: "sldm-seo-intelligence-v2",
+      provider: result.provider === "gemini" ? "gemini" : "workspace-evidence",
+      model: result.model || "sldm-seo-intelligence-v2",
       status: "completed",
       reviewStatus: "pending",
       inputPayload: { type, clientId, websiteId: website?.id ?? null, instructions: direction },
       outputText: result.text,
-      outputPayload: { version: 1, draft: result.draft, evidence: result.evidence, topics: result.topics },
+      outputPayload: {
+        version: 1,
+        draft: result.draft,
+        evidence: result.evidence,
+        topics: result.topics,
+        providerRequestId: result.providerRequestId ?? null,
+        fallbackReason: result.fallbackReason ?? null,
+      },
       durationMs: Date.now() - started,
     };
     const { data, error } = await db

@@ -5,6 +5,7 @@ import {
   type AppUser,
 } from "./_shared/auth.ts";
 import { activity, assertClient, assertWebsite, tabs } from "./_shared/data.ts";
+import { parseBacklinksCsv, parseCompetitorKeywordsCsv, parseMetricsCsv } from "./_shared/csv.js";
 import { body, HttpError, requiredString } from "./_shared/http.ts";
 
 const readPermissions = [
@@ -102,7 +103,7 @@ async function hydrateWebsite(
     competitors: (competitors ?? []).map((competitor) => ({
       ...competitor,
       backlinks: (backlinksResult.data ?? []).filter(
-        (item) => item.competitorId === competitor.id,
+        (item) => item.competitorId === competitor.id && item.source !== "mock",
       ),
     })),
     tabs: tabs(website.id as string),
@@ -136,7 +137,7 @@ async function hydrateWebsiteList(
       .filter((competitor) => competitor.websiteId === website.id)
       .map((competitor) => ({
         ...competitor,
-        backlinks: (backlinksResult.data ?? []).filter((item) => item.competitorId === competitor.id),
+        backlinks: (backlinksResult.data ?? []).filter((item) => item.competitorId === competitor.id && item.source !== "mock"),
       })),
     tabs: tabs(website.id as string),
   }));
@@ -164,8 +165,8 @@ export async function websiteRoutes(
   db: SupabaseClient,
 ) {
   const listMatch = path.match(/^\/clients\/([^/]+)\/websites$/);
-  const websiteMatch = path.match(/^\/websites\/([^/]+)(?:\/(competitors))?$/);
-  const competitorMatch = path.match(/^\/competitors\/([^/]+)$/);
+  const websiteMatch = path.match(/^\/websites\/([^/]+)(?:\/(competitors|metrics\/import|backlinks\/import))?$/);
+  const competitorMatch = path.match(/^\/competitors\/([^/]+)(?:\/(keywords\/import))?$/);
   if (!listMatch && !websiteMatch && !competitorMatch) return null;
   const user = await authenticate(req, db);
   if (listMatch) {
@@ -261,33 +262,122 @@ export async function websiteRoutes(
         .select("*")
         .single();
       if (error) throw error;
-      const backlink = {
-        id: crypto.randomUUID(),
-        competitorId: data.id,
-        sourceUrl: `https://${domain}/resources`,
-        targetUrl: `https://${website.domain}/`,
-        domainAuthority: 42,
-        anchorText: input.name ?? domain,
-        isDofollow: true,
-        source: "mock",
-      };
-      const { error: backlinkError } = await db
-        .from("CompetitorBacklink")
-        .insert(backlink);
-      if (backlinkError) throw backlinkError;
       await activity(db, user.id, "competitor", data.id, "competitor.created", {
         domain,
       });
       return {
         status: 201,
-        payload: { competitor: { ...data, backlinks: [backlink] } },
+        payload: { competitor: { ...data, backlinks: [] } },
       };
+    }
+    if (req.method === "POST" && websiteMatch[2] === "metrics/import") {
+      const input = await body(req);
+      let rows: Record<string, unknown>[];
+      try {
+        rows = typeof input.csv === "string"
+          ? parseMetricsCsv(input.csv)
+          : Array.isArray(input.rows)
+            ? input.rows
+            : [];
+      } catch (err) {
+        throw new HttpError(422, (err as Error).message);
+      }
+      if (!rows.length) {
+        throw new HttpError(422, "Provide GSC/GA4 CSV rows with at least one metric (clicks, impressions, sessions, or position)");
+      }
+      const records = rows.slice(0, 500).map((row) => ({
+        id: crypto.randomUUID(),
+        websiteId,
+        url: String(row.url || "/").slice(0, 500),
+        clicks: row.clicks ?? null,
+        impressions: row.impressions ?? null,
+        ctr: row.ctr ?? null,
+        avgPosition: row.avgPosition ?? null,
+        organicSessions: row.organicSessions ?? null,
+        conversions: row.conversions ?? null,
+        recordedAt: `${String(row.date || new Date().toISOString().slice(0, 10)).slice(0, 10)}T00:00:00Z`,
+        source: String(row.source || "csv_import"),
+      }));
+      for (let i = 0; i < records.length; i += 200) {
+        const { error } = await db.from("PageMetric").insert(records.slice(i, i + 200));
+        if (error) throw error;
+      }
+      await db.from("Website").update({ isMock: false }).eq("id", websiteId);
+      await activity(db, user.id, "website", websiteId, "metrics.imported", { count: records.length });
+      return { status: 201, payload: { imported: records.length } };
+    }
+    if (req.method === "POST" && websiteMatch[2] === "backlinks/import") {
+      const input = await body(req);
+      let rows: Record<string, unknown>[];
+      try {
+        rows = typeof input.csv === "string"
+          ? parseBacklinksCsv(input.csv)
+          : Array.isArray(input.rows)
+            ? input.rows
+            : [];
+      } catch (err) {
+        throw new HttpError(422, (err as Error).message);
+      }
+      if (!rows.length) {
+        throw new HttpError(422, "Provide backlink rows with valid http/https sourceUrl values");
+      }
+      const records = rows.slice(0, 500).map((row) => ({
+        id: crypto.randomUUID(),
+        websiteId,
+        sourceUrl: String(row.sourceUrl).slice(0, 1000),
+        targetUrl: String(row.targetUrl || `https://${website.domain}/`).slice(0, 1000),
+        domainAuthority: row.domainAuthority ?? null,
+        anchorText: row.anchorText ? String(row.anchorText).slice(0, 250) : null,
+        isDofollow: row.isDofollow !== false,
+        discoveredAt: `${String(row.discoveredAt || new Date().toISOString().slice(0, 10)).slice(0, 10)}T00:00:00Z`,
+        source: "csv_import",
+      }));
+      for (let i = 0; i < records.length; i += 200) {
+        const { error } = await db.from("Backlink").insert(records.slice(i, i + 200));
+        if (error) throw error;
+      }
+      await db.from("Website").update({ isMock: false }).eq("id", websiteId);
+      await activity(db, user.id, "website", websiteId, "backlinks.imported", { count: records.length });
+      return { status: 201, payload: { imported: records.length } };
     }
   }
 
   if (competitorMatch) {
     requirePermission(user, ...managePermissions);
     const competitor = await competitorAccess(db, user, competitorMatch[1]);
+    if (req.method === "POST" && competitorMatch[2] === "keywords/import") {
+      const input = await body(req);
+      let rows: Record<string, unknown>[];
+      try {
+        rows = typeof input.csv === "string"
+          ? parseCompetitorKeywordsCsv(input.csv)
+          : Array.isArray(input.rows)
+            ? input.rows
+            : [];
+      } catch (err) {
+        throw new HttpError(422, (err as Error).message);
+      }
+      if (!rows.length) {
+        throw new HttpError(422, "Provide competitor keywords with keyword and rank position");
+      }
+      const records = rows.slice(0, 500).map((row) => ({
+        id: crypto.randomUUID(),
+        competitorId: competitor.id,
+        keyword: String(row.keyword).slice(0, 300),
+        rankPosition: Number(row.rankPosition),
+        searchVolume: row.searchVolume ?? null,
+        difficulty: row.difficulty ?? null,
+        trafficEstimate: row.trafficEstimate ?? null,
+        targetUrl: row.targetUrl ? String(row.targetUrl).slice(0, 500) : null,
+        recordedAt: `${String(row.recordedAt || new Date().toISOString().slice(0, 10)).slice(0, 10)}T00:00:00Z`,
+        source: "csv_import",
+      }));
+      for (let i = 0; i < records.length; i += 200) {
+        const { error } = await db.from("CompetitorKeyword").insert(records.slice(i, i + 200));
+        if (error) throw error;
+      }
+      return { status: 201, payload: { imported: records.length } };
+    }
     if (req.method === "PATCH") {
       const input = await body(req);
       const allowed = Object.fromEntries(

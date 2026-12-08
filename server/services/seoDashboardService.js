@@ -1,4 +1,4 @@
-﻿import { roles } from "../../shared/permissions.js";
+import { roles } from "../../shared/permissions.js";
 import { canAccessClient } from "../../shared/tenantScope.js";
 
 function assertWebsiteAccess(user, website) {
@@ -53,7 +53,7 @@ function keywordMovement(keywords) {
   return {
     improved: movements.filter((item) => item.latest && item.previous && item.latest < item.previous).length,
     declined: movements.filter((item) => item.latest && item.previous && item.latest > item.previous).length,
-    unchanged: movements.filter((item) => !item.latest || !item.previous || item.latest === item.previous).length,
+    unchanged: movements.filter((item) => item.latest && item.previous && item.latest === item.previous).length,
     top3: movements.filter((item) => item.latest && item.latest <= 3).length,
     top10: movements.filter((item) => item.latest && item.latest <= 10).length,
     top100: movements.filter((item) => item.latest && item.latest <= 100).length,
@@ -101,18 +101,27 @@ function visibilityScoreFromRanks(ranks) {
 }
 
 function buildShareOfVoice(website) {
-  const clientScore = visibilityScoreFromRanks(
-    website.keywords.map((keyword) => latestRank(keyword)?.rankPosition).filter(Boolean),
-  );
+  const clientMeasuredRanks = website.keywords
+    .map((keyword) => {
+      const measuredOnly = {
+        ...keyword,
+        rankings: (keyword.rankings ?? []).filter((ranking) => ranking.source !== "mock"),
+      };
+      return latestRank(measuredOnly)?.rankPosition;
+    })
+    .filter(Boolean);
+  const clientScore = visibilityScoreFromRanks(clientMeasuredRanks);
   const competitorScores = (website.competitors ?? []).map((competitor) => ({
     name: competitor.name ?? competitor.domain,
     domain: competitor.domain,
     score: visibilityScoreFromRanks(
-      latestPerKey(competitor.keywords ?? [], (keyword) => keyword.keyword.toLowerCase(), "recordedAt")
+      latestPerKey((competitor.keywords ?? []).filter((kw) => kw.source !== "mock"), (keyword) => keyword.keyword.toLowerCase(), "recordedAt")
         .map((keyword) => keyword.rankPosition)
         .filter(Boolean),
     ),
   }));
+  const hasComparison = (website.competitors ?? []).length > 0 && competitorScores.some((entry) => entry.score > 0);
+  if (!hasComparison) return [];
   const entries = [{ name: website.domain, domain: website.domain, score: clientScore }, ...competitorScores];
   const total = entries.reduce((sum, entry) => sum + entry.score, 0) || 1;
   return entries.map((entry) => ({ ...entry, share: Math.round((entry.score / total) * 1000) / 10 }));

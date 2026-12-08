@@ -43,10 +43,12 @@ vi.mock("../supabase/functions/api/_shared/data.ts", async () => {
   };
 });
 
+import { auditRoutes } from "../supabase/functions/api/audits.ts";
 import { dashboardRoutes } from "../supabase/functions/api/dashboard.ts";
 import { keywordRoutes } from "../supabase/functions/api/keywords.ts";
 import { taskRoutes } from "../supabase/functions/api/operations.ts";
 import { reportRoutes } from "../supabase/functions/api/reports-ai.ts";
+import { websiteRoutes } from "../supabase/functions/api/websites.ts";
 
 function fakeDb(initial) {
   const tables = structuredClone(initial);
@@ -55,6 +57,7 @@ function fakeDb(initial) {
     from(table) {
       const rows = () => (tables[table] ??= []);
       const filters = [];
+      const orders = [];
       let action = "select", value, single = false, offset = 0, limit = Infinity;
       const q = {
         select: () => q,
@@ -63,7 +66,7 @@ function fakeDb(initial) {
         in: (key, matches) => { filters.push((row) => matches.includes(row[key])); return q; },
         gte: (key, match) => { filters.push((row) => row[key] >= match); return q; },
         lt: (key, match) => { filters.push((row) => row[key] < match); return q; },
-        order: () => q,
+        order: (key, opts) => { if (key) orders.push({ key, asc: opts?.ascending ?? true }); return q; },
         limit: (count) => { limit = count; return q; },
         range: (start, end) => { offset = start; limit = end + 1; return q; },
         single: () => { single = true; return q; },
@@ -73,6 +76,16 @@ function fakeDb(initial) {
         delete: () => { action = "delete"; return q; },
         then(resolve) {
           let result = rows().filter((row) => filters.every((test) => test(row)));
+          if (action === "select" && orders.length) {
+            result = [...result].sort((a, b) => {
+              for (const { key, asc } of orders) {
+                const av = a[key] ?? "", bv = b[key] ?? "";
+                if (av < bv) return asc ? -1 : 1;
+                if (av > bv) return asc ? 1 : -1;
+              }
+              return 0;
+            });
+          }
           if (action === "insert") { rows().push(...value); result = value; }
           if (action === "update") result.forEach((row) => Object.assign(row, value));
           if (action === "delete") tables[table] = rows().filter((row) => !result.includes(row));
@@ -110,7 +123,7 @@ describe("Supabase Edge RBAC & Tenant Hardening", () => {
     });
 
     const adminRes = await reportRoutes(makeReq("/reports"), "/reports", db);
-    expect(adminRes.payload.reports.map((r) => r.id)).toEqual(["r-a1", "r-a2"]);
+    expect(adminRes.payload.reports.map((r) => r.id)).toEqual(["r-a2", "r-a1"]);
 
     currentUser = { id: "client-u1", role: "client", agencyId: "agency-a", clientId: "c-a", assignedClientIds: [] };
     const clientRes = await reportRoutes(makeReq("/reports"), "/reports", db);
@@ -179,5 +192,194 @@ describe("Supabase Edge RBAC & Tenant Hardening", () => {
     currentUser = { id: "emp-1", role: "employee", agencyId: "agency-a", assignedClientIds: ["c-a"] };
     await expect(taskRoutes(makeReq("/tasks/workload"), "/tasks/workload", db)).rejects.toMatchObject({ status: 403 });
     await expect(taskRoutes(makeReq("/alerts"), "/alerts", db)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("writes schema-valid Notification and Alert records and returns 201 even if side-effect inserts warn", async () => {
+    currentUser = { id: "admin-1", role: "admin", agencyId: "agency-a", assignedClientIds: [] };
+    const db = fakeDb({
+      Client: [{ id: "c-a", agencyId: "agency-a", companyName: "Alpha Co" }],
+      Website: [{ id: "w-1", clientId: "c-a", domain: "alpha.test" }],
+      ClientAssignment: [{ clientId: "c-a", userId: "mgr-1" }],
+      User: [{ id: "mgr-1", agencyId: "agency-a", isActive: true, roleId: "role-mgr", fullName: "Mgr", email: "mgr@test.dev" }],
+      Role: [{ id: "role-mgr", name: "manager" }],
+      Task: [],
+      Notification: [],
+      Alert: [],
+    });
+
+    const dueSoon = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+    const res = await taskRoutes(
+      makeReq("/tasks", "POST", { clientId: "c-a", websiteId: "w-1", assignedTo: "mgr-1", title: "Fix canonicals", deadline: dueSoon }),
+      "/tasks",
+      db,
+    );
+    expect(res.status).toBe(201);
+    expect(db.tables.Notification[0]).toMatchObject({ userId: "mgr-1", isRead: false });
+    expect(db.tables.Notification[0].title).toBeUndefined();
+    expect(db.tables.Alert[0]).toMatchObject({ alertType: "task_deadline", entityType: "task", entityId: res.payload.task.id });
+    expect(db.tables.Alert[0].title).toContain("Fix canonicals");
+
+    const commentRes = await taskRoutes(makeReq(`/tasks/${res.payload.task.id}/comments`, "POST", { comment: "Checked robots" }), `/tasks/${res.payload.task.id}/comments`, db);
+    expect(commentRes.status).toBe(201);
+    expect(commentRes.payload.task.comments).toHaveLength(1);
+  });
+
+  it("crawls child sitemaps from sitemapindex and syncs Website.seoScore when resolving a technical check", async () => {
+    currentUser = { id: "admin-1", role: "admin", agencyId: "agency-a", assignedClientIds: [] };
+    const db = fakeDb({
+      Client: [{ id: "c-a", agencyId: "agency-a", companyName: "Alpha Co" }],
+      Website: [{ id: "w-1", clientId: "c-a", domain: "alpha.test", seoScore: null }],
+    });
+
+    vi.stubGlobal("fetch", vi.fn(async (input) => {
+      const target = typeof input === "string" ? input : input.url;
+      if (target.endsWith("/robots.txt")) {
+        return new Response("User-agent: *\nSitemap: https://alpha.test/sitemap.xml", { status: 200, headers: { "content-type": "text/plain" } });
+      }
+      if (target.endsWith("/sitemap.xml")) {
+        return new Response("<sitemapindex><sitemap><loc>https://alpha.test/page-sitemap.xml</loc></sitemap></sitemapindex>", { status: 200, headers: { "content-type": "application/xml" } });
+      }
+      if (target.endsWith("/page-sitemap.xml")) {
+        return new Response("<urlset><url><loc>https://alpha.test/services</loc></url></urlset>", { status: 200, headers: { "content-type": "application/xml" } });
+      }
+      if (target.endsWith("/services")) {
+        return new Response("<html><head><title>Services</title></head><body><h1>Car Wash Services</h1><p>Detailing service.</p></body></html>", { status: 200, headers: { "content-type": "text/html" } });
+      }
+      return new Response("<html><head><title>Home</title></head><body><p>Welcome</p></body></html>", { status: 200, headers: { "content-type": "text/html" } });
+    }));
+
+    const auditRes = await auditRoutes(makeReq("/websites/w-1/audits/run", "POST"), "/websites/w-1/audits/run", db);
+    expect(auditRes.payload.run.totalUrls).toBe(2);
+    const checkToResolve = auditRes.payload.run.checks.find((c) => c.status === "open" && c.severity !== "info");
+    expect(checkToResolve).toBeDefined();
+    const scoreBefore = db.tables.Website[0].seoScore;
+
+    const patchRes = await auditRoutes(
+      makeReq(`/technical-checks/${checkToResolve.id}/resolution`, "PATCH", { resolved: true }),
+      `/technical-checks/${checkToResolve.id}/resolution`,
+      db,
+    );
+    expect(patchRes.payload.summary.score).toBeGreaterThanOrEqual(scoreBefore);
+    expect(db.tables.Website[0].seoScore).toBe(patchRes.payload.summary.score);
+    vi.unstubAllGlobals();
+  });
+
+  it("paginates >1000 keyword rankings and hides mock-only 100% Share of Voice", async () => {
+    currentUser = { id: "admin-1", role: "admin", agencyId: "agency-a", assignedClientIds: [] };
+    const rankings = [];
+    for (let i = 0; i < 650; i += 1) {
+      const recordedAt = new Date(Date.UTC(2025, 0, 1 + i)).toISOString();
+      rankings.push({ id: `r1-${i}`, keywordId: "k-1", rankPosition: i === 649 ? 2 : 15, recordedAt, source: "mock" });
+      rankings.push({ id: `r2-${i}`, keywordId: "k-2", rankPosition: 10, recordedAt, source: "mock" });
+    }
+    const db = fakeDb({
+      Client: [{ id: "c-a", agencyId: "agency-a", companyName: "Alpha Co" }],
+      Website: [{ id: "w-1", clientId: "c-a", domain: "alpha.test", seoScore: 80 }],
+      Keyword: [
+        { id: "k-1", websiteId: "w-1", keyword: "car wash" },
+        { id: "k-2", websiteId: "w-1", keyword: "detailing" },
+        { id: "k-3", websiteId: "w-1", keyword: "unmeasured term" },
+      ],
+      KeywordRanking: rankings,
+      Competitor: [],
+    });
+
+    const res = await dashboardRoutes(makeReq("/websites/w-1/seo-dashboard"), "/websites/w-1/seo-dashboard", db);
+    expect(res.payload.kpis.rankingMovement.unchanged).toBe(1);
+    expect(res.payload.shareOfVoice).toEqual([]);
+    expect(res.payload.kpis.rankingMovement.top10).toBe(2);
+  });
+
+  it("imports real GSC metrics, backlinks, and rankings while marking manual competitors unverified across 8 agency projects", async () => {
+    const projects = [
+      { id: "c1", wid: "w1", domain: "sydneyleads.com.au", owner: "mgr-fareha", name: "Sydney Leads" },
+      { id: "c2", wid: "w2", domain: "rrcw.com.au", owner: "mgr-fareha", name: "RR Car Wash" },
+      { id: "c3", wid: "w3", domain: "cgcsydney.com.au", owner: "mgr-fareha", name: "CGC Sydney" },
+      { id: "c4", wid: "w4", domain: "absolutelyabilities.com.au", owner: "mgr-fareha", name: "Absolutely Abilities" },
+      { id: "c5", wid: "w5", domain: "ramsgatecakery.com.au", owner: "mgr-ali", name: "Ramsgate Cakery" },
+      { id: "c6", wid: "w6", domain: "sellmyunwantedcarbrisbane.com.au", owner: "mgr-fareha", name: "Sell My Unwanted Car Brisbane" },
+      { id: "c7", wid: "w7", domain: "abodyshotcrete.com.au", owner: "mgr-ali", name: "Abody Shotcrete" },
+      { id: "c8", wid: "w8", domain: "squareloans.com.au", owner: "mgr-ali", name: "Square Loans" },
+    ];
+    const db = fakeDb({
+      Client: projects.map((p) => ({ id: p.id, agencyId: "agency-a", companyName: p.name, status: "active" })),
+      Website: projects.map((p) => ({ id: p.wid, clientId: p.id, domain: p.domain, seoScore: 89, isMock: true })),
+      CrawlRun: [
+        ...projects.map((p) => ({ id: `run-${p.wid}`, websiteId: p.wid, clientId: p.id, status: "completed", completedAt: "2026-12-08T00:00:00Z" })),
+        { id: "run-w2-old", websiteId: "w2", clientId: "c2", status: "completed", completedAt: "2026-12-01T00:00:00Z" },
+      ],
+      CrawledUrl: projects.map((p) => ({ id: `u-${p.wid}`, crawlRunId: `run-${p.wid}`, websiteId: p.wid, url: `https://${p.domain}/`, title: `${p.name} Services`, h1: p.name, isIndexable: true, wordCount: 420 })),
+      TechnicalCheck: [
+        ...projects.map((p, idx) => ({ id: `chk-${p.wid}`, crawlRunId: `run-${p.wid}`, crawledUrlId: `u-${p.wid}`, status: idx === 0 ? "resolved" : "open", severity: "medium", checkType: "meta_description", description: "Missing meta" })),
+        { id: "chk-w2-old-1", crawlRunId: "run-w2-old", crawledUrlId: "u-w2", status: "open", severity: "medium", checkType: "missing_h1", description: "Old check 1" },
+        { id: "chk-w2-old-2", crawlRunId: "run-w2-old", crawledUrlId: "u-w2", status: "open", severity: "medium", checkType: "thin_content", description: "Old check 2" },
+      ],
+      Task: projects.map((p) => ({ id: `t-${p.wid}`, clientId: p.id, websiteId: p.wid, assignedTo: p.owner, title: `Optimize ${p.domain}`, status: "in_progress", priority: "high", createdAt: "2026-12-08T01:00:00Z" })),
+      Keyword: [],
+      KeywordRanking: [],
+      PageMetric: [],
+      Backlink: [],
+      Competitor: [],
+    });
+
+    currentUser = { id: "admin-1", role: "admin", agencyId: "agency-a", assignedClientIds: [] };
+
+    // Verify manual competitor creates ZERO fake mock backlinks and displays manual-only status
+    const compRes = await websiteRoutes(makeReq("/websites/w1/competitors", "POST", { domain: "rival-leads.com.au" }), "/websites/w1/competitors", db);
+    expect(compRes.status).toBe(201);
+    expect(compRes.payload.competitor.backlinks).toEqual([]);
+
+    // Import GSC metrics + Backlinks + Keywords + Rankings onto w1
+    const metRes = await websiteRoutes(makeReq("/websites/w1/metrics/import", "POST", { csv: "Date,URL,Clicks,Impressions,CTR,Position,Sessions\n2026-12-08,/,210,4500,4.6%,5.4,320" }), "/websites/w1/metrics/import", db);
+    expect(metRes.payload.imported).toBe(1);
+    const blRes = await websiteRoutes(makeReq("/websites/w1/backlinks/import", "POST", { csv: "sourceUrl,targetUrl,DA,anchorText\nhttps://aussiedir.test/seo,https://sydneyleads.com.au/,58,Sydney Leads" }), "/websites/w1/backlinks/import", db);
+    expect(blRes.payload.imported).toBe(1);
+    const rankRes = await keywordRoutes(makeReq("/websites/w1/keywords/import-rankings", "POST", { csv: "keyword,position,date\nsydney leads services,4,2026-12-08" }), "/websites/w1/keywords/import-rankings", db);
+    expect(rankRes.payload.summary).toMatchObject({ total: 1, measured: 1, top10: 1 });
+    expect(rankRes.payload.keywords[0].pageMatch).toMatchObject({ status: "optimized" });
+
+    const dash = await dashboardRoutes(makeReq("/websites/w1/seo-dashboard"), "/websites/w1/seo-dashboard", db);
+    expect(dash.payload.freshness.mode).toBe("live");
+    expect(dash.payload.kpis).toMatchObject({ organicTraffic: 320, clicks: 210, impressions: 4500, backlinks: 1 });
+    expect(dash.payload.competitors[0]).toMatchObject({ domain: "rival-leads.com.au", isManualOnly: true, keywordCount: 0 });
+    expect(dash.payload.shareOfVoice).toEqual([]);
+
+    // Executive isolation: Fareha sees her assigned tasks/clients cleanly across 8 projects
+    currentUser = { id: "mgr-fareha", role: "manager", agencyId: "agency-a", assignedClientIds: ["c1", "c2", "c3", "c4", "c6"] };
+    const farehaTasks = await taskRoutes(makeReq("/tasks"), "/tasks", db);
+    expect(farehaTasks.payload.tasks).toHaveLength(5);
+
+    // Reports clearly separate audit checks (1 resolved) from tasks (0 done, 1 in progress) and unmeasured keywords
+    currentUser = { id: "admin-1", role: "admin", agencyId: "agency-a", assignedClientIds: [] };
+    await keywordRoutes(makeReq("/websites/w2/keywords/import", "POST", { csv: "hand car wash parramatta" }), "/websites/w2/keywords/import", db);
+    const rep = await reportRoutes(makeReq("/reports", "POST", { clientId: "c2", periodStart: "2026-12-01", periodEnd: "2026-12-09" }), "/reports", db);
+    expect(rep.payload.report.reportData.technicalHealth).toMatchObject({ averageScore: 89, openIssues: 1, resolvedIssues: 0 });
+    expect(rep.payload.report.reportData.tasks).toMatchObject({ completed: 0, inProgress: 1 });
+    expect(rep.payload.report.summary).toContain("awaiting ranking measurements");
+    expect(rep.payload.report.summary).toContain("1 in progress");
+  });
+
+  it("accepts headerless ranking CSV imports and prefers measured rankings over same-day mock rows", async () => {
+    currentUser = { id: "admin-1", role: "admin", agencyId: "agency-a", assignedClientIds: [] };
+    const today = new Date().toISOString().slice(0, 10);
+    const db = fakeDb({
+      Client: [{ id: "c-a", agencyId: "agency-a", companyName: "Alpha Co" }],
+      Website: [{ id: "w-1", clientId: "c-a", domain: "alpha.test" }],
+      Keyword: [{ id: "k-1", websiteId: "w-1", keyword: "hand car wash" }],
+      KeywordRanking: [
+        { id: "r-mock-1", keywordId: "k-1", rankPosition: 45, recordedAt: `${today}T23:59:59Z`, source: "mock" },
+      ],
+      CrawlRun: [],
+    });
+
+    const res = await keywordRoutes(
+      makeReq("/websites/w-1/keywords/import-rankings", "POST", { csv: `hand car wash,3,${today}\nwheel detailing,7` }),
+      "/websites/w-1/keywords/import-rankings",
+      db,
+    );
+    expect(res.status).toBe(201);
+    expect(res.payload.summary).toMatchObject({ total: 2, measured: 2, top3: 1, top10: 2 });
+    const kw1 = res.payload.keywords.find((k) => k.keyword === "hand car wash");
+    expect(kw1.movement.latest).toBe(3);
   });
 });

@@ -51,13 +51,50 @@ export async function dashboardRoutes(
   const latestAudit = audits[0] ?? null;
   const latestRun = crawlRuns[0] ?? null;
 
+  const fetchAllRankings = async () => {
+    const allRows: any[] = [];
+    const pageSize = 500;
+    for (let batch = 0; batch < keywordIds.length; batch += 50) {
+      const slice = keywordIds.slice(batch, batch + 50);
+      for (let offset = 0; ; offset += pageSize) {
+        let q: any = db
+          .from("KeywordRanking")
+          .select("*")
+          .in("keywordId", slice)
+          .order("recordedAt", { ascending: true })
+          .order("id", { ascending: true });
+        if (typeof q.range === "function") q = q.range(offset, offset + pageSize - 1);
+        const { data, error } = await q;
+        if (error) throw error;
+        const rows = data ?? [];
+        allRows.push(...rows);
+        if (typeof q.range !== "function" || rows.length < pageSize) break;
+      }
+    }
+    return { data: allRows, error: null };
+  };
+
+  const fetchAllCompetitorKeywords = async () => {
+    const allRows: any[] = [];
+    const pageSize = 500;
+    for (let batch = 0; batch < competitorIds.length; batch += 25) {
+      const slice = competitorIds.slice(batch, batch + 25);
+      for (let offset = 0; ; offset += pageSize) {
+        let q: any = db.from("CompetitorKeyword").select("*").in("competitorId", slice);
+        if (typeof q.range === "function") q = q.range(offset, offset + pageSize - 1);
+        const { data, error } = await q;
+        if (error) throw error;
+        const rows = data ?? [];
+        allRows.push(...rows);
+        if (typeof q.range !== "function" || rows.length < pageSize) break;
+      }
+    }
+    return { data: allRows, error: null };
+  };
+
   const [rankingsRes, compKwRes, issuesRes, checksRes] = await Promise.all([
-    keywordIds.length
-      ? db.from("KeywordRanking").select("*").in("keywordId", keywordIds.slice(0, 100)).order("recordedAt", { ascending: true })
-      : Promise.resolve({ data: [], error: null }),
-    competitorIds.length
-      ? db.from("CompetitorKeyword").select("*").in("competitorId", competitorIds.slice(0, 50))
-      : Promise.resolve({ data: [], error: null }),
+    keywordIds.length ? fetchAllRankings() : Promise.resolve({ data: [], error: null }),
+    competitorIds.length ? fetchAllCompetitorKeywords() : Promise.resolve({ data: [], error: null }),
     latestAudit?.id
       ? db.from("SeoIssue").select("*").eq("auditId", latestAudit.id)
       : Promise.resolve({ data: [], error: null }),
@@ -126,9 +163,10 @@ export async function dashboardRoutes(
   });
 
   const rankingMovement = {
+    measured: movements.filter((item) => item.latest != null).length,
     improved: movements.filter((item) => item.latest != null && item.previous != null && item.latest < item.previous).length,
     declined: movements.filter((item) => item.latest != null && item.previous != null && item.latest > item.previous).length,
-    unchanged: movements.filter((item) => item.latest == null || item.previous == null || item.latest === item.previous).length,
+    unchanged: movements.filter((item) => item.latest != null && item.previous != null && item.latest === item.previous).length,
     top3: movements.filter((item) => item.latest != null && item.latest <= 3).length,
     top10: movements.filter((item) => item.latest != null && item.latest <= 10).length,
     top100: movements.filter((item) => item.latest != null && item.latest <= 100).length,
@@ -197,9 +235,15 @@ export async function dashboardRoutes(
     .sort((a, b) => a.position - b.position)
     .slice(0, 10);
 
-  const clientVisibility = visibilityScoreFromRanks(latestPositions);
+  const measuredLatestPositions = keywords
+    .map((kw: any) => {
+      const series = sortByDateAsc((rankingsByKw.get(kw.id) ?? []).filter((r: any) => r.source !== "mock"), "recordedAt");
+      return series.at(-1)?.rankPosition ?? null;
+    })
+    .filter((v): v is number => v != null);
+  const clientVisibility = visibilityScoreFromRanks(measuredLatestPositions);
   const compSovEntries = competitors.map((comp: any) => {
-    const ckws = compKwByComp.get(comp.id) ?? [];
+    const ckws = (compKwByComp.get(comp.id) ?? []).filter((c: any) => c.source !== "mock");
     const latestMap = new Map<string, any>();
     for (const c of ckws) {
       const key = String(c.keyword ?? "").toLowerCase();
@@ -212,7 +256,8 @@ export async function dashboardRoutes(
       score: visibilityScoreFromRanks([...latestMap.values()].map((c) => Number(c.rankPosition)).filter((n) => n > 0)),
     };
   });
-  const sovAll = competitors.length || clientVisibility > 0
+  const hasCompetitorVisibility = competitors.length > 0 && compSovEntries.some((entry) => entry.score > 0);
+  const sovAll = hasCompetitorVisibility
     ? [{ name: w.domain, domain: w.domain, score: clientVisibility }, ...compSovEntries]
     : [];
   const sovTotal = sovAll.reduce((sum, entry) => sum + entry.score, 0) || 1;
@@ -226,13 +271,17 @@ export async function dashboardRoutes(
     : openIssuesList.filter((i: any) => ["critical", "high"].includes(i.severity)).length;
   const resolvedSeoScore = w.seoScore ?? latestAudit?.overallScore ?? null;
 
+  const verifiedBacklinks = backlinks.filter((b: any) => b.source !== "mock");
+  const visibleBacklinks = verifiedBacklinks.length ? verifiedBacklinks : (w.isMock ? backlinks : []);
+  const latestMeasuredRank = (rankingsRes.data ?? []).find((r: any) => r.source !== "mock");
+
   const open = tasks.filter((x: any) => !["done", "cancelled"].includes(x.status));
   const payload: any = {
     website: { id: w.id, domain: w.domain, clientId: w.clientId },
     client,
     freshness: {
-      mode: latestMeasured ? "live" : w.isMock || metrics.length ? "mock" : "unconnected",
-      lastUpdatedAt: latestMeasured?.recordedAt ?? metrics[0]?.recordedAt ?? latestRun?.completedAt ?? null,
+      mode: latestMeasured || latestMeasuredRank || verifiedBacklinks.length ? "live" : w.isMock || metrics.length ? "mock" : "unconnected",
+      lastUpdatedAt: latestMeasured?.recordedAt ?? latestMeasuredRank?.recordedAt ?? metrics[0]?.recordedAt ?? latestRun?.completedAt ?? null,
     },
     kpis: {
       organicTraffic: latest.organicTraffic ?? null,
@@ -247,7 +296,7 @@ export async function dashboardRoutes(
         criticalIssues: criticalIssueCount,
         score: resolvedSeoScore ?? 0,
       },
-      backlinks: backlinks.length,
+      backlinks: visibleBacklinks.length,
       tasks: {
         open: open.length,
         overdue: open.filter(
@@ -264,15 +313,21 @@ export async function dashboardRoutes(
     },
     topPages,
     topKeywords,
+    trackedKeywordsCount: keywords.length,
     shareOfVoice,
-    competitors: competitors.map((x: any) => ({
-      id: x.id,
-      name: x.name ?? x.domain,
-      domain: x.domain,
-      priority: x.priority,
-      keywordCount: (compKwByComp.get(x.id) ?? []).length,
-    })),
-    backlinks: backlinks.slice(0, 20),
+    competitors: competitors.map((x: any) => {
+      const measuredKwCount = (compKwByComp.get(x.id) ?? []).filter((c: any) => c.source !== "mock").length;
+      return {
+        id: x.id,
+        name: x.name ?? x.domain,
+        domain: x.domain,
+        priority: x.priority,
+        source: x.source ?? "manual",
+        keywordCount: measuredKwCount,
+        isManualOnly: measuredKwCount === 0,
+      };
+    }),
+    backlinks: visibleBacklinks.slice(0, 50),
     audience: user.role === "client" ? "client" : "internal",
   };
   if (user.role !== "client") {

@@ -7,18 +7,9 @@ import { Alert, Badge, Button, EmptyState, ErrorState, KpiCard, PageHeader, Pane
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { fetchSeoDashboard } from "../seo-dashboard/seoDashboardApi.js";
 import { fetchAlerts, fetchTasks } from "../tasks/taskApi.js";
-import { countLabel, formatDate, formatDateTime } from "../../lib/formatDate.js";
+import { countLabel, dueDateLabel, formatDate, formatDateTime } from "../../lib/formatDate.js";
 import { performanceDataLabel, taskStatusLabel } from "../../lib/workspaceLabels.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
-
-function dueLabel(value) {
-  if (!value) return "No deadline";
-  const date = new Date(value);
-  const days = Math.ceil((date - new Date()) / 86400000);
-  if (days < 0) return `${Math.abs(days)}d overdue`;
-  if (days === 0) return "Due today";
-  return `Due in ${days}d`;
-}
 
 function formatFreshness(value) {
   if (!value) return "No measurements yet";
@@ -86,11 +77,11 @@ export function DashboardPage() {
 
     <section className="dashboard-grid dashboard-grid--primary">
       <Panel actions={workspace.websiteId ? <Link className="panel-link" to="/seo-dashboard">Full analysis <ArrowRight size={14} /></Link> : null} description={workspace.selectedWebsite?.domain ?? "Choose a website from the workspace header"} title="Search performance">
-        {loading || workspaceLoading ? <Skeleton lines={5} /> : siteData ? <><div className="dashboard-performance"><div><span>SEO score</span><strong>{siteData.kpis?.seoScore ?? "No audit"}</strong>{siteData.kpis?.seoScore != null ? <small>out of 100</small> : null}</div><div className="dashboard-performance-metrics"><span><small>Organic traffic</small><strong>{siteData.kpis?.organicTraffic ?? 0}</strong></span><span><small>Average position</small><strong>{siteData.kpis?.averagePosition || "-"}</strong></span><span><small>Critical issues</small><strong>{siteData.kpis?.auditHealth?.criticalIssues ?? 0}</strong></span></div></div><div className="dashboard-freshness"><StatusIndicator label={performanceDataLabel(siteData.freshness)} status={siteData.freshness?.mode === "live" ? "success" : "warning"} /><span>{formatFreshness(siteData.freshness?.lastUpdatedAt)}</span></div></> : <EmptyState description="Add a website to begin collecting audits, rankings, and performance information." icon={Globe2} title="No active website" />}
+        {loading || workspaceLoading ? <Skeleton lines={5} /> : siteData ? <><div className="dashboard-performance"><div><span>SEO score</span><strong>{siteData.kpis?.seoScore ?? "No audit"}</strong>{siteData.kpis?.seoScore != null ? <small>out of 100</small> : null}</div><div className="dashboard-performance-metrics"><span><small>Organic traffic</small><strong>{siteData.kpis?.organicTraffic ?? "Not available"}</strong></span><span><small>Average position</small><strong>{siteData.kpis?.averagePosition ?? "Not available"}</strong></span><span><small>Critical issues</small><strong>{siteData.kpis?.auditHealth?.criticalIssues ?? (siteData.kpis?.seoScore != null ? 0 : "—")}</strong></span></div></div><div className="dashboard-freshness"><StatusIndicator label={performanceDataLabel(siteData.freshness)} status={siteData.freshness?.mode === "live" ? "success" : "warning"} /><span>{formatFreshness(siteData.freshness?.lastUpdatedAt)}</span></div></> : <EmptyState description="Add a website to begin collecting audits, rankings, and performance information." icon={Globe2} title="No active website" />}
       </Panel>
 
       <Panel actions={<Link className="panel-link" to="/tasks">All tasks <ArrowRight size={14} /></Link>} description="Work needing attention soonest" title="Delivery queue">
-        {loading || workspaceLoading ? <Skeleton lines={5} /> : dueTasks.length ? <div className="dashboard-task-list">{dueTasks.map((task) => <Link key={task.id} to={`/tasks?task=${task.id}`}><span className={`priority-dot priority-dot--${task.priority}`} /><span><strong>{task.title}</strong><small>{task.client?.companyName ?? "Client"} · {dueLabel(task.deadline)}</small></span><Badge tone={task.status === "blocked" ? "danger" : "neutral"}>{taskStatusLabel(task.status)}</Badge></Link>)}</div> : <EmptyState description="There are no open tasks in this workspace." icon={CheckCircle2} title="Delivery is clear" />}
+        {loading || workspaceLoading ? <Skeleton lines={5} /> : dueTasks.length ? <div className="dashboard-task-list">{dueTasks.map((task) => <Link key={task.id} to={`/tasks?task=${task.id}`}><span className={`priority-dot priority-dot--${task.priority}`} /><span><strong>{task.title}</strong><small>{task.client?.companyName ?? "Client"} · {dueDateLabel(task.deadline)}</small></span><Badge tone={task.status === "blocked" ? "danger" : "neutral"}>{taskStatusLabel(task.status)}</Badge></Link>)}</div> : <EmptyState description="There are no open tasks in this workspace." icon={CheckCircle2} title="Delivery is clear" />}
       </Panel>
     </section>
 

@@ -83,13 +83,15 @@ export function WorkspaceProvider({ children }) {
     if (activeClient.current === nextClientId) return;
     activeClient.current = nextClientId;
     const cached = websiteCache.current.get(storageKey(user, nextClientId));
+    const clientWebsites = clients.find((client) => client.id === nextClientId)?.websites;
+    const initialSites = cached ?? (Array.isArray(clientWebsites) ? clientWebsites : []);
     const saved = window.localStorage.getItem(storageKey(user, `website_${nextClientId}`));
     setClientIdState(nextClientId);
-    setWebsites(cached ?? []);
-    setWebsiteIdState(cached?.some((site) => site.id === saved) ? saved : cached?.[0]?.id ?? "");
-    setWebsiteRequestStatus(cached ? "ready" : "loading");
+    setWebsites(initialSites);
+    setWebsiteIdState(initialSites.some((site) => site.id === saved) ? saved : initialSites[0]?.id ?? "");
+    setWebsiteRequestStatus(cached || Array.isArray(clientWebsites) ? "ready" : "loading");
     window.localStorage.setItem(storageKey(user, "client"), nextClientId);
-  }, [user]);
+  }, [clients, user]);
 
   const setWebsiteId = useCallback((nextWebsiteId) => {
     setWebsiteIdState(nextWebsiteId);

@@ -1,3 +1,5 @@
+import { publicSiteBrand, taskStatusLabel } from "./seoDisplay.js";
+
 const STOPWORDS = new Set([
   "a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are", "as", "at",
   "be", "because", "been", "before", "being", "below", "between", "both", "but", "by", "can", "could",
@@ -42,6 +44,15 @@ export const SEO_WORKFLOWS = Object.freeze({
 
 function cleanText(value) {
   return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function cleanKeywordPhrase(value) {
+  return String(value ?? "")
+    .replace(/&(?:amp|#0*38|#x0*26);/gi, " ")
+    .replace(/&[a-z0-9#]+;/gi, " ")
+    .replace(/[&;|{}[\]<>~`"'()]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function tokenize(text) {
@@ -316,13 +327,25 @@ export function generateSmartKeywordIdeas({
   crawledUrls = [],
   existingKeywords = [],
 } = {}) {
-  const base = cleanText(seed).toLowerCase();
+  const base = cleanKeywordPhrase(seed).toLowerCase();
   if (!base) return { ideas: [] };
 
-  const market = cleanText(location || website?.primaryCountry || website?.targetLocations?.[0] || "");
+  const market = cleanKeywordPhrase(location || website?.primaryCountry || website?.targetLocations?.[0] || "");
   const siteTopics = extractSiteTopics(crawledUrls, website);
-  const existingSet = new Set(existingKeywords.map((k) => cleanText(k.keyword).toLowerCase()));
+  const existingSet = new Set(existingKeywords.map((k) => cleanKeywordPhrase(k.keyword).toLowerCase()));
   const pages = crawledUrls.map(pageSignals);
+  const baseWords = new Set(base.split(/\s+/).filter(Boolean));
+
+  const topicAdditions = siteTopics
+    .map((t) => cleanKeywordPhrase(t.topic).toLowerCase())
+    .filter((topic) => {
+      if (!topic || topic.split(/\s+/).length < 2) return false;
+      if (topic.includes(base) || base.includes(topic)) return false;
+      const words = topic.split(/\s+/);
+      return words.some((word) => !baseWords.has(word));
+    })
+    .slice(0, 3)
+    .map((topic) => ({ keyword: `${base} ${topic}`.trim(), group: "site-topic" }));
 
   const rawCandidates = [
     { keyword: base, group: "seed" },
@@ -335,17 +358,14 @@ export function generateSmartKeywordIdeas({
     { keyword: `what is ${base}`, group: "informational" },
     { keyword: `affordable ${base}`, group: "transactional" },
     { keyword: market ? `${base} ${market.toLowerCase()}` : `${base} near me`, group: "local" },
-    ...siteTopics
-      .filter((t) => t.words >= 2 && !t.topic.includes(base) && !base.includes(t.topic))
-      .slice(0, 3)
-      .map((t) => ({ keyword: `${base} ${t.topic}`.trim(), group: "site-topic" })),
+    ...topicAdditions,
   ];
 
   const seen = new Set();
   const ideas = [];
 
   for (const candidate of rawCandidates) {
-    const phrase = cleanText(candidate.keyword).toLowerCase();
+    const phrase = cleanKeywordPhrase(candidate.keyword).toLowerCase();
     if (!phrase || seen.has(phrase)) continue;
     seen.add(phrase);
 
@@ -391,50 +411,127 @@ function fitLength(text, min, max) {
   if (clean.length <= max) return clean;
   const sliced = clean.slice(0, max - 1);
   const lastSpace = sliced.lastIndexOf(" ");
-  return `${(lastSpace > min ? sliced.slice(0, lastSpace) : sliced).trim()}`;
+  let candidate = (lastSpace > min ? sliced.slice(0, lastSpace) : sliced).trim();
+  // Never end a sentence right on a trailing conjunction/preposition/article or loose punctuation
+  while (/\s+\b(?:and|or|but|with|for|to|of|in|on|at|by|from|as|the|a|an|that|which|your|our)$/i.test(candidate)) {
+    candidate = candidate.replace(/\s+\b(?:and|or|but|with|for|to|of|in|on|at|by|from|as|the|a|an|that|which|your|our)$/i, "").trim();
+  }
+  return candidate.replace(/[,;:\-&]+$/, "").trim();
 }
 
 function buildTitleRewrite(keyword, brand, location, category) {
-  const cap = (str) => str.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+  const cap = (str) => cleanKeywordPhrase(str).replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
   const kw = cap(keyword);
-  const loc = location ? ` in ${location}` : "";
-  const primary = `${kw}${loc} | ${brand}`;
+  const cleanBrand = cleanText(brand);
+  const loc = location ? ` in ${cleanText(location)}` : "";
+  const primary = `${kw}${loc}${cleanBrand ? ` | ${cleanBrand}` : ""}`;
   if (primary.length <= 60) return primary;
-  const concise = `${kw} | ${brand}`;
+  const concise = `${kw}${cleanBrand ? ` | ${cleanBrand}` : ""}`;
   if (concise.length <= 60) return concise;
   return fitLength(`${kw}${category ? ` - ${cap(category)}` : ""}`, 30, 60);
 }
 
 function buildMetaRewrite(keyword, brand, location, category) {
-  const loc = location ? ` in ${location}` : "";
-  const cat = category ? ` for ${category.toLowerCase()}` : "";
-  const draft = `Explore ${keyword}${loc} with ${brand}${cat}. Compare transparent scope, deliverables, and next steps to improve organic visibility.`;
-  return fitLength(draft, 110, 155);
+  const cleanKw = cleanKeywordPhrase(keyword);
+  const cleanBrand = cleanText(brand);
+  const loc = location ? ` in ${cleanText(location)}` : "";
+  const cat = category ? ` for ${cleanText(category).toLowerCase()}` : "";
+  const candidates = [
+    `Explore ${cleanKw}${loc} with ${cleanBrand}${cat}. Compare services, clear pricing, and local booking options today.`,
+    `Discover trusted ${cleanKw}${loc} from ${cleanBrand}. View options, pricing, and book your visit online.`,
+    `Explore ${cleanKw}${loc} with ${cleanBrand}. Get transparent scope, clear options, and fast next steps.`,
+    `Trusted ${cleanKw}${loc} from ${cleanBrand}. Compare services and book online.`,
+    `Trusted ${cleanKw} from ${cleanBrand}. Compare services and book today.`,
+  ].map((line) => cleanText(line));
+  const hit = candidates.find((line) => line.length <= 155);
+  if (hit) return hit;
+  return `${fitLength(candidates[candidates.length - 1], 60, 152).replace(/\.+$/, "")}.`;
 }
 
-function buildJsonLdSnippet({ website, title, description, targetUrl, keyword }) {
+function buildJsonLdSnippet({ website, crawledUrls = [], title, description, targetUrl, keyword }) {
   const domain = website?.domain || "example.com";
-  const name = website?.businessCategory ? `${domain} — ${website.businessCategory}` : domain;
+  const publicBrand = publicSiteBrand(website, crawledUrls);
+  const cleanCategory = cleanText(website?.businessCategory || "");
+  const catLower = `${cleanCategory} ${keyword} ${title}`.toLowerCase();
+  const orgName = cleanCategory && publicBrand.includes(".") ? `${publicBrand} — ${cleanCategory}` : publicBrand;
   const isInformational = classifyIntent(keyword) === "informational";
-  const schema = isInformational
+  const areaServed = website?.targetLocations?.length ? website.targetLocations : website?.primaryCountry || "Global";
+
+  const schemaType = isInformational
+    ? "Article"
+    : /(?:loan|finance|mortgage|credit|lending)/i.test(catLower)
+      ? "FinancialProduct"
+      : /(?:cakery|bakery|cafe|restaurant|catering)/i.test(catLower)
+        ? "MenuSection"
+        : "Service";
+
+  const faqEntity = [
+    {
+      "@type": "Question",
+      name: `What is included in ${cleanKeywordPhrase(keyword)}?`,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: `${publicBrand} provides transparent scope, qualified delivery, and tailored pricing for ${cleanKeywordPhrase(keyword)}${areaServed !== "Global" ? ` across ${Array.isArray(areaServed) ? areaServed[0] : areaServed}` : ""}.`,
+      },
+    },
+    {
+      "@type": "Question",
+      name: `How do I get a quote or book ${cleanKeywordPhrase(keyword)}?`,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: `Request an itemised quote or schedule an appointment online at https://${domain} with verified turnaround times and local support.`,
+      },
+    },
+  ];
+
+  const primaryNode = isInformational
     ? {
-        "@context": "https://schema.org",
-        "@type": "Article",
-        headline: title,
-        description,
-        mainEntityOfPage: targetUrl,
-        publisher: { "@type": "Organization", name, url: `https://${domain}` },
-      }
+      "@type": schemaType,
+      headline: title,
+      description,
+      mainEntityOfPage: targetUrl,
+      publisher: { "@type": "Organization", name: orgName, url: `https://${domain}` },
+    }
     : {
-        "@context": "https://schema.org",
-        "@type": "Service",
-        name: title,
-        description,
-        url: targetUrl,
-        areaServed: website?.targetLocations?.length ? website.targetLocations : website?.primaryCountry || "Global",
-        provider: { "@type": "Organization", name, url: `https://${domain}` },
-      };
+      "@type": schemaType,
+      name: title,
+      description,
+      url: targetUrl,
+      ...(schemaType === "MenuSection" ? {} : { areaServed }),
+      provider: { "@type": "Organization", name: orgName, url: `https://${domain}` },
+    };
+
+  const schema = {
+    "@context": "https://schema.org",
+    "@graph": [
+      primaryNode,
+      { "@type": "FAQPage", mainEntity: faqEntity },
+    ],
+  };
   return JSON.stringify(schema, null, 2);
+}
+
+function industryGuidanceNotes(category = "", domain = "", focusKw = "") {
+  const hay = `${category} ${domain} ${focusKw}`.toLowerCase();
+  if (/(?:loan|finance|mortgage|credit|broker)/i.test(hay)) {
+    return "Include YMYL trust signals: Australian Credit Licence / broker credentials, transparent rate/fee comparisons, representative repayment examples, and clear Risk & Eligibility disclaimers.";
+  }
+  if (/(?:ndis|disability|support|care|abilities)/i.test(hay)) {
+    return "Emphasize NDIS participant eligibility, registered/unregistered provider clarity, core & capacity building supports, plain-English safety assurances, and local coordination contact paths.";
+  }
+  if (/(?:car wash|detailing|ceramic|unwanted car|cash for cars|wreck)/i.test(hay)) {
+    return "Highlight turnaround time, transparent service/valuation tiers, covered suburbs/postcode pickup or bay location, EPA-safe/warranty standards, and before/after customer proof.";
+  }
+  if (/(?:cakery|bakery|cake|pastry|catering)/i.test(hay)) {
+    return "Highlight custom flavour options, dietary tags (halal/vegan/gluten-free), lead times for bespoke orders, click-and-collect/delivery zones, and high-res product schema.";
+  }
+  if (/(?:shotcrete|concret|cabling|cctv|network|construction|excavation|trade)/i.test(hay)) {
+    return "Detail licensing/compliance standards, commercial vs residential project capacity, Australian Standards adherence, safety certifications, and itemised quote turnaround.";
+  }
+  if (/(?:leads|seo|marketing|agency|digital)/i.test(hay)) {
+    return "Anchor authority with measurable ROI metrics, verifiable local case studies, clear deliverables by channel, and transparent reporting cadence without vague guarantees.";
+  }
+  return "Reinforce E-E-A-T with verified credentials, local service-area clarity, transparent pricing tiers, and primary buyer FAQs.";
 }
 
 function pickLatestCrawl(website, crawlRuns = []) {
@@ -445,6 +542,7 @@ function pickLatestCrawl(website, crawlRuns = []) {
 }
 
 export function buildEvidenceItems({
+  type = "audit_summary",
   website = null,
   crawlRun = null,
   keywords = [],
@@ -454,12 +552,19 @@ export function buildEvidenceItems({
   tasks = [],
 }) {
   const evidence = [];
-  const push = (kind, label, value) => {
-    evidence.push({ id: `E${evidence.length + 1}`, kind, label: cleanText(label).slice(0, 140), value: cleanText(value).slice(0, 260) });
+  const push = (category, kind, label, value, verified = true) => {
+    evidence.push({
+      id: `E${evidence.length + 1}`,
+      category,
+      kind,
+      verified,
+      label: cleanText(label).slice(0, 140),
+      value: cleanText(value).slice(0, 260),
+    });
   };
 
   if (website) {
-    push("website", website.domain, [website.businessCategory, website.primaryCountry, website.cms].filter(Boolean).join(" / ") || "Active website");
+    push("Website & Technical Audit", "website", website.domain, [website.businessCategory, website.primaryCountry, website.cms].filter(Boolean).join(" / ") || "Active website", true);
   }
 
   const urls = crawlRun?.crawledUrls ?? [];
@@ -471,32 +576,47 @@ export function buildEvidenceItems({
   openChecks
     .sort((a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity))
     .slice(0, 12)
-    .forEach((c) => push("audit", `${c.severity}: ${c.checkType} (${c.url})`, c.description));
+    .forEach((c) => push("Website & Technical Audit", "audit", `${c.severity}: ${c.checkType} (${c.url})`, c.description, true));
 
   urls.slice(0, 8).forEach((u) => {
-    push("page", u.url, `HTTP ${u.statusCode ?? "?"} | title ${u.title ? `"${u.title}"` : "missing"} | H1 ${u.h1 ? `"${u.h1}"` : "missing"} | ${u.wordCount ?? 0} words | ${u.loadTimeMs ?? "?"} ms`);
+    push("Website & Technical Audit", "page", u.url, `HTTP ${u.statusCode ?? "?"} | title ${u.title ? `"${u.title}"` : "missing"} | H1 ${u.h1 ? `"${u.h1}"` : "missing"} | ${u.wordCount ?? 0} words | ${u.loadTimeMs ?? "?"} ms`, true);
   });
 
-  keywords.slice(0, 12).forEach((k) => {
-    const series = analyzeKeywordSeries(k, true);
-    push("keyword", k.keyword, `vol ${k.searchVolume ?? "?"} | diff ${k.difficulty ?? "?"} | pos ${series.latest ?? "unmeasured"} (${series.trajectory})`);
+  if (["keyword_expansion", "content_brief", "ranking_explanation", "report_summary"].includes(type)) {
+    keywords.slice(0, 12).forEach((k) => {
+      const series = analyzeKeywordSeries(k, true);
+      push("Tracked Keywords", "keyword", cleanKeywordPhrase(k.keyword), `est. vol ${k.searchVolume ?? "?"} | est. diff ${k.difficulty ?? "?"} | pos ${series.latest ?? "unmeasured"} (${series.trajectory})`, true);
+    });
+  }
+
+  pageMetrics.filter((m) => m.source && m.source !== "mock").slice(0, 8).forEach((m) => {
+    push("Measured Search Performance", "performance", `${String(m.recordedAt).slice(0, 10)} ${m.url}`, `sessions ${m.organicSessions ?? 0}, clicks ${m.clicks ?? 0}, impressions ${m.impressions ?? 0}`, true);
   });
 
-  pageMetrics.filter((m) => m.source !== "mock").slice(0, 8).forEach((m) => {
-    push("performance", `${String(m.recordedAt).slice(0, 10)} ${m.url}`, `sessions ${m.organicSessions ?? 0}, clicks ${m.clicks ?? 0}, impressions ${m.impressions ?? 0}`);
-  });
+  if (["backlink_prospects", "report_summary"].includes(type)) {
+    backlinks.filter((b) => b.source && b.source !== "mock" && b.sourceUrl).slice(0, 8).forEach((b) => {
+      push("Verified Backlinks", "backlink", b.sourceUrl, `DA ${b.domainAuthority ?? "?"} -> ${b.targetUrl || "/"} (${b.anchorText || "no anchor"})`, true);
+    });
+    competitors.slice(0, 6).forEach((c) => {
+      const verifiedLinks = (c.backlinks ?? []).filter((b) => b.source && b.source !== "mock").length;
+      const verifiedKw = (c.keywords ?? []).filter((k) => k.source && k.source !== "mock").length;
+      push(
+        "Manual Competitor Watchlist (Unverified)",
+        "competitor",
+        c.domain,
+        verifiedLinks || verifiedKw
+          ? `${c.priority ?? "medium"} priority | ${verifiedLinks} verified links | ${verifiedKw} measured competitor terms`
+          : `${c.priority ?? "medium"} priority | Manual watchlist only (not verified ranking or backlink evidence)`,
+        Boolean(verifiedLinks || verifiedKw),
+      );
+    });
+  }
 
-  competitors.slice(0, 6).forEach((c) => {
-    push("competitor", c.domain, `${c.priority ?? "medium"} priority | ${c.backlinks?.length ?? 0} recorded links | ${c.keywords?.length ?? 0} tracked competitor terms`);
-  });
-
-  backlinks.filter((b) => b.source && b.source !== "mock").slice(0, 8).forEach((b) => {
-    push("backlink", b.sourceUrl || "referring page", `DA ${b.domainAuthority ?? "?"} -> ${b.targetUrl || "/"} (${b.anchorText || "no anchor"})`);
-  });
-
-  tasks.slice(0, 10).forEach((t) => {
-    push("task", t.title, `${t.status} | ${t.priority} priority`);
-  });
+  if (["audit_summary", "report_summary"].includes(type)) {
+    tasks.slice(0, 10).forEach((t) => {
+      push("Internal Agency Tasks", "task", t.title, `${taskStatusLabel(t.status)} | ${t.priority} priority`, true);
+    });
+  }
 
   return evidence;
 }
@@ -528,6 +648,7 @@ export function generateSeoIntelligence({
   const keywordMaps = mapKeywordsToPages(keywords, crawledUrls);
   const keywordSeries = keywords.map((k) => analyzeKeywordSeries(k, true));
   const evidence = buildEvidenceItems({
+    type,
     website: activeWebsite,
     crawlRun: activeCrawl,
     keywords,
@@ -539,7 +660,8 @@ export function generateSeoIntelligence({
 
   const note = cleanText(instructions);
   const domain = activeWebsite?.domain || "your website";
-  const brand = client?.companyName || domain;
+  const siteBrand = publicSiteBrand(activeWebsite, crawledUrls);
+  const brand = String(client?.companyName || domain).replace(/\s*\{[^}]*\}/g, "").trim() || siteBrand;
   const market = activeWebsite?.primaryCountry || activeWebsite?.targetLocations?.[0] || "";
   const category = activeWebsite?.businessCategory || "";
   const openChecks = pages.flatMap((p) =>
@@ -589,11 +711,11 @@ export function generateSeoIntelligence({
       const topTopics = extractSiteTopics([p], activeWebsite).slice(0, 3).map((t) => t.topic);
       const fixItems = [];
       if (!p.title || p.title.length < 25 || p.title.length > 60) {
-        const candidateTitle = buildTitleRewrite(topTopics[0] || category || domain, brand, market, category);
+        const candidateTitle = buildTitleRewrite(topTopics[0] || category || domain, siteBrand, market, category);
         fixItems.push(`Replace title (${p.title ? `${p.title.length} chars` : "missing"}) with \`${candidateTitle}\` (${candidateTitle.length} chars)`);
       }
       if (!p.metaDescription || p.metaDescription.length < 70 || p.metaDescription.length > 160) {
-        const candidateMeta = buildMetaRewrite(topTopics[0] || category || domain, brand, market, category);
+        const candidateMeta = buildMetaRewrite(topTopics[0] || category || domain, siteBrand, market, category);
         fixItems.push(`Set meta description (${p.metaDescription ? `${p.metaDescription.length} chars` : "missing"}) to \`${candidateMeta}\` (${candidateMeta.length} chars)`);
       }
       if (!p.h1) fixItems.push(`Add a single \`<h1>\` covering "${topTopics[0] || category || "the primary topic"}"`);
@@ -641,31 +763,32 @@ export function generateSeoIntelligence({
     ideas.slice(0, 4).forEach((i) => findings.push({ observation: `${i.keyword} (${i.intent}, score ${i.opportunityScore}) -> ${i.recommendedTarget}`, evidenceIds: evidence.slice(0, 1).map((e) => e.id) }));
     actions.push(`Prioritize top ${Math.min(3, ideas.length)} gaps/opportunities and map each to one canonical landing URL.`);
   } else if (type === "content_brief") {
-    const focusKw = note || keywords[0]?.keyword || siteTopics[0]?.topic || `${category || domain} services`;
+    const focusKw = cleanKeywordPhrase(note || keywords[0]?.keyword || siteTopics[0]?.topic || `${category || domain} services`);
     const matchedMap = mapKeywordsToPages([{ keyword: focusKw }], crawledUrls)[0] ?? null;
-    const targetPage = matchedMap?.bestPage ?? pages[0] ?? null;
-    const targetUrl = targetPage?.url ?? `https://${domain}/${toSlug(focusKw)}`;
-    const suggestedTitle = buildTitleRewrite(focusKw, brand, market, category);
-    const suggestedMeta = buildMetaRewrite(focusKw, brand, market, category);
+    const isContentGap = !matchedMap || matchedMap.mappingStatus === "content_gap" || !matchedMap.bestPage;
+    const targetPage = isContentGap ? null : matchedMap.bestPage;
+    const targetUrl = targetPage?.url ?? `https://${domain.replace(/^https?:\/\//i, "").replace(/\/.*$/, "")}/${toSlug(focusKw)}`;
+    const suggestedTitle = buildTitleRewrite(focusKw, siteBrand, market, category);
+    const suggestedMeta = buildMetaRewrite(focusKw, siteBrand, market, category);
     const relatedEntities = [...new Set([
-      ...siteTopics.slice(0, 8).map((t) => t.topic),
-      ...keywords.slice(0, 6).map((k) => k.keyword),
-    ])].filter((t) => t.toLowerCase() !== focusKw.toLowerCase()).slice(0, 8);
+      ...siteTopics.slice(0, 8).map((t) => cleanKeywordPhrase(t.topic)),
+      ...keywords.slice(0, 6).map((k) => cleanKeywordPhrase(k.keyword)),
+    ])].filter((t) => t && t.toLowerCase() !== focusKw.toLowerCase()).slice(0, 8);
     const targetWords = Math.max(850, (diagnostics?.averageWordCount ?? 450) + 350);
 
-    sections.push(`## Target intent & page assignment\n- **Primary topic:** \`${focusKw}\`\n- **Classified search intent:** **${classifyIntent(focusKw)}**\n- **Target URL:** \`${targetUrl}\` (${matchedMap?.mappingStatus === "content_gap" || !targetPage ? "Create new dedicated page" : `Optimize existing page — currently ${targetPage.wordCount} words, title "${targetPage.title || "missing"}"`})\n- **Recommended word count:** **${targetWords}–${targetWords + 350} words**`);
+    sections.push(`## Target intent & page assignment\n- **Primary topic:** \`${focusKw}\`\n- **Classified search intent:** **${classifyIntent(focusKw)}**\n- **Target URL:** \`${targetUrl}\` (${isContentGap ? "Create new dedicated page" : `Optimize existing page — currently ${targetPage.wordCount} words, title "${targetPage.title || "missing"}"`})\n- **Recommended word count:** **${targetWords}–${targetWords + 350} words**\n- **Domain / sector focus:** ${industryGuidanceNotes(category, domain, focusKw)}`);
 
     sections.push(`## Ready-to-publish metadata & H1\n- **Title tag (${suggestedTitle.length} chars):** \`${suggestedTitle}\`\n- **Meta description (${suggestedMeta.length} chars):** \`${suggestedMeta}\`\n- **Primary \`<h1>\`:** \`${focusKw.replace(/\b[a-z]/g, (c) => c.toUpperCase())}${market ? ` in ${market}` : ""}\``);
 
     const existingH2s = targetPage?.h2s?.length ? `\n*(Existing H2s currently on page: ${targetPage.h2s.slice(0, 4).join(" | ")})*` : "";
-    sections.push(`## Recommended content outline${existingH2s}\n1. **H2: Clear Overview & Core Value of ${focusKw}** — Answer who it helps, timeline, and measurable outcomes in the first 100 words.\n2. **H2: Key Deliverables, Process & Pricing Factors** — Structured checklist/table comparing scope tiers.\n3. **H2: Common Mistakes & Technical Requirements** — Address ${relatedEntities.slice(0, 3).join(", ") || "top buyer objections"}.\n4. **H2: Local / Industry Proof & Case Outcomes${market ? ` (${market})` : ""}** — Cite verified client metrics and before/after examples.\n5. **H2: Frequently Asked Questions about ${focusKw}** — 4–5 concise Q&As eligible for FAQ/rich results.`);
+    sections.push(`## Recommended content outline${existingH2s}\n1. **H2: Clear Overview & Core Value of ${focusKw}** — Answer who it helps, timeline, and measurable outcomes in the first 100 words.\n2. **H2: Key Deliverables, Process & Pricing Factors** — Structured checklist/table comparing scope tiers.\n3. **H2: Common Mistakes & Technical Requirements** — Address ${relatedEntities.slice(0, 3).join(", ") || "top buyer objections"}.\n4. **H2: Local / Industry Proof & Case Outcomes${market ? ` (${market})` : ""}** — Cite verified client metrics and before/after examples.\n5. **H2: Frequently Asked Questions about ${focusKw}** — Matching \`FAQPage\` JSON-LD schema below for rich results.`);
 
     const internalLinkLines = pages
       .filter((p) => p.url !== targetUrl && p.statusCode === 200)
       .slice(0, 4)
       .map((p) => `- Link **from** \`${p.url}\` (${p.wordCount} words) **to** \`${targetUrl}\` using anchor text \`"${focusKw}"\` or \`"${focusKw} guide"\`.`);
-    sections.push(`## Entities, internal links & JSON-LD Schema\n- **Semantic entities to cover:** ${relatedEntities.join(", ") || focusKw}\n${internalLinkLines.length ? internalLinkLines.join("\n") : `- Add contextual internal links from the homepage (\`https://${domain}/\`) and service hub pages.`}\n\n\`\`\`json\n${buildJsonLdSnippet({ website: activeWebsite, title: suggestedTitle, description: suggestedMeta, targetUrl, keyword: focusKw })}\n\`\`\``);
-    findings.push({ observation: `Content brief mapped to ${targetUrl} (${classifyIntent(focusKw)} intent)`, evidenceIds: evidence.slice(0, 2).map((e) => e.id) });
+    sections.push(`## Entities, internal links & JSON-LD Schema\n- **Semantic entities to cover:** ${relatedEntities.join(", ") || focusKw}\n${internalLinkLines.length ? internalLinkLines.join("\n") : `- Add contextual internal links from the homepage (\`https://${domain}/\`) and service hub pages to \`${targetUrl}\`.`}\n\n\`\`\`json\n${buildJsonLdSnippet({ website: activeWebsite, crawledUrls, title: suggestedTitle, description: suggestedMeta, targetUrl, keyword: focusKw })}\n\`\`\``);
+    findings.push({ observation: `Content brief mapped to ${targetUrl} (${classifyIntent(focusKw)} intent, ${isContentGap ? "new page" : "optimize existing"})`, evidenceIds: evidence.slice(0, 2).map((e) => e.id) });
     actions.push(`Publish/update ${targetUrl} with the ${suggestedTitle.length}-char title, ${targetWords}+ words, and JSON-LD schema.`);
   } else if (type === "ranking_explanation") {
     const withHistory = keywordSeries.filter((s) => s.observations > 0);
@@ -693,15 +816,15 @@ export function generateSeoIntelligence({
     actions.push("Remediate technical/cannibalization defects on declining keywords first.");
   } else if (type === "backlink_prospects") {
     const verifiedLinks = backlinks.filter((b) => b.source && b.source !== "mock");
-    const dofollowCount = backlinks.filter((b) => b.isDofollow).length;
-    const avgDa = backlinks.filter((b) => b.domainAuthority != null).length
-      ? Math.round(backlinks.filter((b) => b.domainAuthority != null).reduce((sum, b) => sum + b.domainAuthority, 0) / backlinks.filter((b) => b.domainAuthority != null).length)
+    const dofollowCount = verifiedLinks.filter((b) => b.isDofollow).length;
+    const avgDa = verifiedLinks.filter((b) => b.domainAuthority != null).length
+      ? Math.round(verifiedLinks.filter((b) => b.domainAuthority != null).reduce((sum, b) => sum + b.domainAuthority, 0) / verifiedLinks.filter((b) => b.domainAuthority != null).length)
       : null;
 
-    const clientHosts = new Set(backlinks.map((b) => { try { return new URL(b.sourceUrl).hostname; } catch { return ""; } }).filter(Boolean));
+    const clientHosts = new Set(verifiedLinks.map((b) => { try { return new URL(b.sourceUrl).hostname; } catch { return ""; } }).filter(Boolean));
     const competitorGaps = competitors.flatMap((comp) =>
       (comp.backlinks ?? [])
-        .filter((link) => link.sourceUrl)
+        .filter((link) => link.source !== "mock" && link.sourceUrl)
         .map((link) => {
           let host = "";
           try { host = new URL(link.sourceUrl).hostname; } catch { host = link.sourceUrl; }
@@ -714,7 +837,7 @@ export function generateSeoIntelligence({
       .sort((a, b) => b.wordCount - a.wordCount)
       .slice(0, 4);
 
-    sections.push(`## Current link profile & competitor gap\n- **Stored backlinks:** ${backlinks.length} total (${verifiedLinks.length} verified non-mock) | **Dofollow:** ${dofollowCount}/${backlinks.length} | **Avg DA:** ${avgDa ?? "N/A"}\n- **Tracked competitors:** ${competitors.length ? competitors.map((c) => `\`${c.domain}\``).join(", ") : "None added yet"}\n${competitorGaps.length ? `**Competitor link-intersect prospects (linking to competitors, not \`${domain}\`):**\n${competitorGaps.slice(0, 6).map((g) => `- \`${g.sourceUrl}\` (DA ${g.da ?? "?"}) links to competitor \`${g.competitor}\` with anchor "${g.anchor || "brand"}"`).join("\n")}` : "- No competitor link-gap URLs stored yet (add competitors or sync a backlink source)."}`);
+    sections.push(`## Current link profile & competitor gap\n- **Verified backlinks:** ${verifiedLinks.length} | **Dofollow:** ${dofollowCount}/${verifiedLinks.length} | **Avg DA:** ${avgDa ?? "N/A"}\n- **Competitor watchlist:** ${competitors.length ? competitors.map((c) => `\`${c.domain}\` *(manual watchlist)*`).join(", ") : "None added yet"}\n${competitorGaps.length ? `**Verified competitor link-intersect prospects (linking to competitors, not \`${domain}\`):**\n${competitorGaps.slice(0, 6).map((g) => `- \`${g.sourceUrl}\` (DA ${g.da ?? "?"}) links to competitor \`${g.competitor}\` with anchor "${g.anchor || "brand"}"`).join("\n")}` : "- No verified competitor backlink gaps stored yet (manually added competitor domains are watchlist targets only until verified backlink CSV/API data is imported)."}`);
 
     sections.push(`## Best linkable assets on ${domain} & outreach angles\n${linkableAssets.length ? linkableAssets.map((p) => `- **Asset:** \`${p.url}\` (${p.wordCount} words, title "${p.title || "Untitled"}") — pitch as an editorial resource/benchmark reference.`).join("\n") : `- Publish an authoritative guide/tool on \`${domain}\` targeting \`${siteTopics[0]?.topic || category || "your core niche"}\` before outreach.`}\n\n**Targeted prospect categories${market ? ` (${market})` : ""}:**\n- Industry associations, chambers, and vetted ${category || "niche"} directories.\n- Partner/supplier ecosystems and digital PR case studies citing real outcomes.\n- Broken-link replacement & unlinked brand-mention reclamation.`);
 
@@ -748,7 +871,8 @@ export function generateSeoIntelligence({
   }
 
   if (note) {
-    sections.push(`## Analyst context\nClient: ${brand}\nWebsite: ${activeWebsite?.domain ?? "not selected"}\n${note}`);
+    const contextLabel = type === "content_brief" ? siteBrand : brand;
+    sections.push(`## Analyst context\nClient: ${contextLabel}\nWebsite: ${activeWebsite?.domain ?? "not selected"}\n${note}`);
   }
   if (dataGaps.length) {
     sections.push(`## Data provenance & limitations\n${dataGaps.map((g) => `- ${g}`).join("\n")}`);

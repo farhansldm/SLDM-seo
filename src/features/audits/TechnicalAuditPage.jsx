@@ -27,7 +27,7 @@ function groupLabel(checkType) {
 }
 
 export function TechnicalAuditPage() {
-  const { selectedWebsite, websiteId } = useWorkspace();
+  const { refreshClients, refreshWebsites, selectedWebsite, websiteId } = useWorkspace();
   const { notify } = useToast();
   const [runs, setRuns] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -100,7 +100,7 @@ export function TechnicalAuditPage() {
       if (completed) { setSelected(completed); notify("Technical audit completed", "success"); }
       else notify("The audit is still running in the background", "info");
     } else { setSelected(response); notify("Technical audit completed", "success"); }
-    await loadRuns(false);
+    await Promise.all([loadRuns(false), refreshWebsites(), refreshClients()]);
   }
 
   async function createTask(checkId) {
@@ -112,7 +112,12 @@ export function TechnicalAuditPage() {
     await setAuditCheckResolution({ checkId, resolved });
     if (resolved) setRepairStatus("all");
     const crawlRunId = selected?.run?.id ?? selected?.crawlRun?.id;
-    if (crawlRunId) await openRun(crawlRunId);
+    await Promise.all([
+      crawlRunId ? openRun(crawlRunId) : Promise.resolve(),
+      loadRuns(false),
+      refreshWebsites(),
+      refreshClients(),
+    ]);
     notify(resolved ? "Issue marked resolved" : "Issue reopened", "success");
   }
 
@@ -217,7 +222,7 @@ export function TechnicalAuditPage() {
           <div className="record-list">
             {activeRun.crawledUrls.map((url) => (
               <div key={url.id ?? url.url}>
-                <span><strong>{url.url}</strong><small>Status {url.statusCode ?? "not read"} · Title {url.title || "not found"} · Meta {url.metaDescription || "not found"} · H1 {url.h1 || "not found"} · Load {url.loadTimeMs != null ? `${url.loadTimeMs} ms` : "not measured"}</small></span>
+                <span><strong>{url.url}</strong><small>Status {url.statusCode ?? "not read"} · Title {url.title || "not found"} · Meta {url.metaDescription || "not found"} · H1 {url.h1 || (url.signals?.isClientRendered || url.checks?.some((c) => c.checkType === "client_rendered_content") ? "JS-rendered (SPA)" : "not found")} · Load {url.loadTimeMs != null ? `${url.loadTimeMs} ms` : "not measured"}</small></span>
               </div>
             ))}
           </div>

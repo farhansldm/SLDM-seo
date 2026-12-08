@@ -26,6 +26,19 @@ export function formatDateTime(value, fallback = "") {
   return date ? new Intl.DateTimeFormat("en-GB", timeOptions).format(date) : fallback;
 }
 
+export function dueDateLabel(value) {
+  if (!value) return "No deadline";
+  const date = parseTimestamp(value);
+  if (!date) return "No deadline";
+  const now = new Date();
+  const targetDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayDiff = Math.round((targetDay.getTime() - today.getTime()) / 86400000);
+  if (dayDiff < 0) return `${Math.abs(dayDiff)}d overdue`;
+  if (dayDiff === 0) return date.getTime() < now.getTime() ? "Overdue today" : "Due today";
+  return `Due in ${dayDiff}d`;
+}
+
 export function countLabel(count, singular, plural = `${singular}s`) {
   const amount = Number(count ?? 0);
   return `${amount} ${amount === 1 ? singular : plural}`;

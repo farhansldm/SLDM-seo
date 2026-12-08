@@ -1,4 +1,6 @@
+import { taskStatusLabel } from "./seoDisplay.js";
 import { generateSeoIntelligence } from "./seoIntelligenceEngine.js";
+import { generateHybridSeoAnalysis } from "./geminiSeo.js";
 
 export const workflows = {
   keyword_expansion: { label: "Keyword research expansion", focus: "Cluster tracked terms by intent, suggest gaps and map them to appropriate pages. Treat suggested search demand as unmeasured." },
@@ -22,26 +24,36 @@ function text(value, max = 220) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-function evidenceRow(kind, label, value) {
-  return { kind, label, value };
+function evidenceRow(category, kind, label, value, verified = true) {
+  return { category, kind, verified, label, value };
 }
 
-export function makeEvidence({ website, keywords = [], rankings = [], checks = [], metrics = [], tasks = [], competitors = [], backlinks = [] }) {
+export function makeEvidence({ type = "audit_summary", website, keywords = [], rankings = [], checks = [], metrics = [], tasks = [], competitors = [], backlinks = [] }) {
   const terms = new Map(keywords.map((row) => [row.id, text(row.keyword)]));
   const severity = ["critical", "high", "medium", "low"];
+  const includeKeywords = ["keyword_expansion", "content_brief", "ranking_explanation", "report_summary", "audit_summary"].includes(type);
+  const includeTasks = ["audit_summary", "report_summary"].includes(type);
+  const includeCompetitors = ["backlink_prospects", "report_summary", "ranking_explanation"].includes(type);
+
   return [
-    ...(website ? [evidenceRow("website", text(website.domain), [text(website.businessCategory), text(website.primaryCountry)].filter(Boolean).join(" / ") || "Selected website")] : []),
+    ...(website ? [evidenceRow("Website & Technical Audit", "website", text(website.domain), [text(website.businessCategory), text(website.primaryCountry)].filter(Boolean).join(" / ") || "Selected website", true)] : []),
     ...checks.filter((row) => row.status === "open").sort((a, b) => severity.indexOf(a.severity) - severity.indexOf(b.severity)).slice(0, 8)
-      .map((row) => evidenceRow("audit", `${text(row.severity)}: ${text(row.checkType)}`, [text(row.description), text(row.recommendation)].filter(Boolean).join(" "))),
-    ...keywords.slice(0, 12).map((row) => evidenceRow("keyword", text(row.keyword), [text(row.intent), text(row.location), text(row.device), text(row.targetPage)].filter(Boolean).join(" / ") || "Tracked term")),
+      .map((row) => evidenceRow("Website & Technical Audit", "audit", `${text(row.severity)}: ${text(row.checkType)}`, [text(row.description), text(row.recommendation)].filter(Boolean).join(" "), true)),
+    ...(includeKeywords
+      ? keywords.slice(0, 12).map((row) => evidenceRow("Tracked Keywords", "keyword", text(row.keyword), [text(row.intent), text(row.location), text(row.device), text(row.targetPage)].filter(Boolean).join(" / ") || "Tracked term", true))
+      : []),
     ...rankings.filter((row) => row.source && row.source !== "mock" && typeof row.rankPosition === "number")
-      .slice(0, 12).map((row) => evidenceRow("ranking", terms.get(row.keywordId) || "Tracked keyword", `${text(row.recordedAt, 10)}: position ${row.rankPosition} (${text(row.source, 40)})`)),
-    ...metrics.filter((row) => row.source && row.source !== "mock").slice(0, 8).map((row) => evidenceRow("performance", `${text(row.recordedAt, 10)} / ${text(row.source, 40)}`,
-      ["clicks", "impressions", "organicSessions"].filter((name) => row[name] != null).map((name) => `${name}: ${row[name]}`).join(", ") || "No measured values")),
-    ...tasks.slice(0, 10).map((row) => evidenceRow("task", text(row.title), `Status: ${text(row.status)}; priority: ${text(row.priority)}`)),
-    ...competitors.slice(0, 5).map((row) => evidenceRow("competitor", text(row.domain), "Manually tracked domain; not evidence of a backlink or ranking")),
+      .slice(0, 12).map((row) => evidenceRow("Measured Rankings & Traffic", "ranking", terms.get(row.keywordId) || "Tracked keyword", `${text(row.recordedAt, 10)}: position ${row.rankPosition} (${text(row.source, 40)})`, true)),
+    ...metrics.filter((row) => row.source && row.source !== "mock").slice(0, 8).map((row) => evidenceRow("Measured Rankings & Traffic", "performance", `${text(row.recordedAt, 10)} / ${text(row.source, 40)}`,
+      ["clicks", "impressions", "organicSessions"].filter((name) => row[name] != null).map((name) => `${name}: ${row[name]}`).join(", ") || "No measured values", true)),
     ...backlinks.filter((row) => row.source && row.source !== "mock" && row.sourceUrl).slice(0, 8)
-      .map((row) => evidenceRow("backlink", text(row.sourceUrl), `Recorded link to ${text(row.targetUrl) || "unspecified page"} (${text(row.source, 40)})`)),
+      .map((row) => evidenceRow("Verified Backlinks", "backlink", text(row.sourceUrl), `Recorded link to ${text(row.targetUrl) || "unspecified page"} (${text(row.source, 40)})`, true)),
+    ...(includeCompetitors
+      ? competitors.slice(0, 5).map((row) => evidenceRow("Manual Competitor Watchlist (Unverified)", "competitor", text(row.domain), "Manual watchlist only — not verified ranking or backlink evidence", false))
+      : []),
+    ...(includeTasks
+      ? tasks.slice(0, 10).map((row) => evidenceRow("Internal Agency Tasks", "task", text(row.title), `Status: ${taskStatusLabel(text(row.status))}; priority: ${text(row.priority)}`, true))
+      : []),
   ].map((row, i) => ({ id: `E${i + 1}`, ...row }));
 }
 
@@ -70,7 +82,7 @@ export function draftAsText(draft) {
     ...draft.limitations.map((item) => `- ${item}`)].join("\n");
 }
 
-export function generateRichWorkspaceDraft({
+function assembleWorkspaceContext({
   type,
   client,
   website = null,
@@ -83,9 +95,14 @@ export function generateRichWorkspaceDraft({
   tasks = [],
   competitors = [],
   backlinks = [],
+  competitorBacklinks = [],
   instructions = "",
 }) {
-  const evidence = makeEvidence({ website, keywords, rankings, checks, metrics, tasks, competitors, backlinks });
+  const allVerifiedBacklinks = [
+    ...backlinks.filter((b) => b.source && b.source !== "mock"),
+    ...competitorBacklinks.filter((b) => b.source && b.source !== "mock"),
+  ];
+  const evidence = makeEvidence({ type, website, keywords, rankings, checks, metrics, tasks, competitors, backlinks: allVerifiedBacklinks });
   const baseDraft = evidenceDraft(type, evidence, instructions);
 
   const rankingsByKeyword = new Map();
@@ -122,13 +139,14 @@ export function generateRichWorkspaceDraft({
       ? { id: "edge-crawl", status: "completed", source: "live", crawledUrls: assembledUrls }
       : null;
 
+  const compLinksSource = competitorBacklinks.length ? competitorBacklinks : backlinks;
   const enrichedWebsite = website
     ? {
         ...website,
         keywords: enrichedKeywords,
         pageMetrics: metrics,
-        backlinks,
-        competitors: competitors.map((c) => ({ ...c, backlinks: backlinks.filter((b) => b.competitorId === c.id) })),
+        backlinks: backlinks.filter((b) => !b.competitorId),
+        competitors: competitors.map((c) => ({ ...c, backlinks: compLinksSource.filter((b) => b.competitorId === c.id && b.source !== "mock") })),
         crawlRuns: effectiveCrawl ? [effectiveCrawl] : [],
       }
     : null;
@@ -141,17 +159,19 @@ export function generateRichWorkspaceDraft({
     contentBriefs: [],
   };
 
-  const intel = generateSeoIntelligence({
-    type,
-    client: enrichedClient,
-    website: enrichedWebsite,
-    crawlRun: effectiveCrawl,
-    instructions,
-  });
+  return { evidence, baseDraft, enrichedClient, enrichedWebsite, effectiveCrawl };
+}
 
-  const citationLines = evidence.slice(0, 12).map((row) => `- ${row.label}: ${row.value} [${row.id}]`);
-  const outputText = citationLines.length
-    ? `${intel.text}\n\n## Cited workspace evidence\n${citationLines.join("\n")}`
+function formatHybridResult(intel, { evidence, baseDraft }) {
+  const byCat = new Map();
+  for (const row of evidence.slice(0, 16)) {
+    const cat = row.category || "Workspace Evidence";
+    if (!byCat.has(cat)) byCat.set(cat, []);
+    byCat.get(cat).push(`- ${row.label}: ${row.value} [${row.id}]`);
+  }
+  const groupedBlocks = [...byCat.entries()].map(([cat, lines]) => `### ${cat}\n${lines.join("\n")}`);
+  const outputText = groupedBlocks.length
+    ? `${intel.text}\n\n## Cited workspace evidence\n${groupedBlocks.join("\n\n")}`
     : intel.text;
 
   return {
@@ -164,5 +184,38 @@ export function generateRichWorkspaceDraft({
       limitations: [...new Set([...(intel.draft?.limitations ?? []), ...(baseDraft.limitations ?? [])])],
     },
     topics: intel.topics ?? [],
+    provider: intel.provider ?? "local",
+    model: intel.model ?? null,
+    providerRequestId: intel.providerRequestId ?? null,
+    usage: intel.usage ?? null,
+    fallbackReason: intel.fallbackReason ?? null,
   };
+}
+
+export function generateRichWorkspaceDraft(params) {
+  const ctx = assembleWorkspaceContext(params);
+  const intel = generateSeoIntelligence({
+    type: params.type,
+    client: ctx.enrichedClient,
+    website: ctx.enrichedWebsite,
+    crawlRun: ctx.effectiveCrawl,
+    instructions: params.instructions ?? "",
+  });
+  return formatHybridResult(intel, ctx);
+}
+
+export async function generateHybridWorkspaceDraft(params) {
+  const ctx = assembleWorkspaceContext(params);
+  const intel = await generateHybridSeoAnalysis({
+    type: params.type,
+    client: ctx.enrichedClient,
+    website: ctx.enrichedWebsite,
+    crawlRun: ctx.effectiveCrawl,
+    instructions: params.instructions ?? "",
+    apiKey: params.apiKey,
+    model: params.model,
+    timeoutMs: params.timeoutMs,
+    fetchImpl: params.fetchImpl,
+  });
+  return formatHybridResult(intel, ctx);
 }

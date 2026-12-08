@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Download, Minus, Pencil, Play, RefreshCw, Search, Trash2, Upload } from "lucide-react";
-import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { Alert, Badge, Button, ContextSummary, DataTable, Dialog, EmptyState, ErrorState, Input, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
 import { formatDate } from "../../lib/formatDate.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
-import { createKeyword, createKeywordGroup, deleteKeyword, exportKeywords, fetchKeywordDashboard, generateRankings, importKeywords, researchKeywords, updateKeyword } from "./keywordApi.js";
+import { createKeyword, createKeywordGroup, deleteKeyword, exportKeywords, fetchKeywordDashboard, generateRankings, importKeywordRankings, importKeywords, researchKeywords, updateKeyword } from "./keywordApi.js";
 
-const FILTER_STORAGE = "seo_keyword_filters";
 const initialFilters = { q: "", intent: "", device: "", location: "", movement: "" };
 const initialKeyword = { keyword: "", searchVolume: "", difficulty: "", cpc: "", intent: "commercial", device: "desktop", location: "", language: "en", source: "manual" };
 
@@ -21,15 +20,6 @@ const workspaceTabs = [
   { value: "research", label: "Research ideas" },
   { value: "bulk", label: "Import and export" },
 ];
-
-function loadSavedFilters() {
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(FILTER_STORAGE) ?? "{}");
-    return { ...initialFilters, ...saved };
-  } catch {
-    return initialFilters;
-  }
-}
 
 function chartRowsFor(keyword, days) {
   const cutoff = days === "all" ? 0 : Date.now() - Number(days) * 86400000;
@@ -61,27 +51,17 @@ function RankingTooltip({ active, payload, label }) {
 }
 
 function RankingHistoryChart({ rows }) {
-  const frame = useRef(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = frame.current;
-    const measure = () => setWidth(Math.floor(element.getBoundingClientRect().width));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
   return (
-    <div aria-label="Keyword position history" className="keyword-ranking-chart" ref={frame}>
-      {width > 0 ? (
-        <LineChart data={rows} height={240} width={width}>
+    <div aria-label="Keyword position history" className="ui-chart keyword-ranking-chart">
+      <ResponsiveContainer height={240} initialDimension={{ width: 300, height: 240 }} width="100%">
+        <LineChart data={rows}>
           <CartesianGrid stroke="var(--color-divider)" vertical={false} />
           <XAxis dataKey="date" minTickGap={28} tick={{ fontSize: 11 }} />
           <YAxis allowDecimals={false} domain={[1, "dataMax + 5"]} reversed width={34} />
           <Tooltip content={<RankingTooltip />} />
           <Line dataKey="position" dot={rows.length === 1} isAnimationActive={false} name="Position" stroke="var(--chart-1)" strokeWidth={2} />
         </LineChart>
-      ) : null}
+      </ResponsiveContainer>
     </div>
   );
 }
@@ -89,10 +69,11 @@ function RankingHistoryChart({ rows }) {
 export function KeywordPage() {
   const { selectedWebsite, websiteId } = useWorkspace();
   const { notify } = useToast();
-  const [filters, setFilters] = useState(loadSavedFilters);
+  const [filters, setFilters] = useState(initialFilters);
   const [activeTab, setActiveTab] = useState("tracked");
   const [keywordForm, setKeywordForm] = useState(initialKeyword);
   const [importCsv, setImportCsv] = useState("");
+  const [rankingCsv, setRankingCsv] = useState("");
   const [seed, setSeed] = useState("");
   const [ideas, setIdeas] = useState([]);
   const [dashboard, setDashboard] = useState(null);
@@ -123,10 +104,11 @@ export function KeywordPage() {
       setError("");
       setDashboard(null);
       setIdeas([]);
+      setFilters(initialFilters);
       if (!websiteId) return;
       setIsLoading(true);
       try {
-        const response = await fetchKeywordDashboard({ websiteId, filters });
+        const response = await fetchKeywordDashboard({ websiteId, filters: initialFilters });
         if (!active) return;
         setDashboard(response);
         setSelectedKeywordId(response.keywords[0]?.id ?? "");
@@ -137,13 +119,7 @@ export function KeywordPage() {
       }
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-    // Initial load uses the saved filter snapshot; later changes apply through the toolbar action.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [websiteId]);
-
-  useEffect(() => {
-    window.localStorage.setItem(FILTER_STORAGE, JSON.stringify(filters));
-  }, [filters]);
 
   const market = websiteLocation(selectedWebsite);
   const filtersActive = Boolean(filters.q || filters.intent || filters.device || filters.location || filters.movement);
@@ -153,6 +129,10 @@ export function KeywordPage() {
     return rows.filter((keyword) => keyword.movement?.status === filters.movement);
   }, [dashboard, filters.movement]);
 
+  const trackedKeywordsSet = useMemo(
+    () => new Set((dashboard?.keywords ?? []).map((item) => String(item.keyword ?? "").trim().toLowerCase())),
+    [dashboard],
+  );
   const selectedKeyword = useMemo(
     () => visibleKeywords.find((item) => item.id === selectedKeywordId) ?? visibleKeywords[0] ?? null,
     [visibleKeywords, selectedKeywordId],
@@ -179,9 +159,36 @@ export function KeywordPage() {
       ),
     },
     { key: "intent", label: "Intent", render: (row) => <Badge tone="info">{row.intent ?? "Unknown"}</Badge> },
-    { key: "searchVolume", label: "Volume", render: (row) => row.searchVolume ?? "-" },
-    { key: "difficulty", label: "Difficulty", render: (row) => row.difficulty ?? "-" },
+    {
+      key: "searchVolume",
+      label: "Volume",
+      render: (row) => {
+        if (row.searchVolume == null) return "-";
+        const estimated = ["seo_model_estimate", "gemini_research_estimate", "gemini_seo_model", "seed"].includes(row.source);
+        return estimated ? `${row.searchVolume} (Est.)` : row.searchVolume;
+      },
+    },
+    {
+      key: "difficulty",
+      label: "Difficulty",
+      render: (row) => {
+        if (row.difficulty == null) return "-";
+        const estimated = ["seo_model_estimate", "gemini_research_estimate", "gemini_seo_model", "seed"].includes(row.source);
+        return estimated ? `${row.difficulty} (Est.)` : row.difficulty;
+      },
+    },
     { key: "latest", label: "Position", render: (row) => row.movement?.latest ?? "—" },
+    {
+      key: "pageMatch",
+      label: "On-page match",
+      render: (row) => {
+        const status = row.pageMatch?.status;
+        if (!status || status === "no_crawl") return <span className="keyword-unmeasured">Run audit</span>;
+        if (status === "optimized") return <Badge tone="success">Matched</Badge>;
+        if (status === "partial") return <Badge tone="warning">Partial</Badge>;
+        return <Badge tone="neutral">Content gap</Badge>;
+      },
+    },
     {
       key: "movement",
       label: "Movement",
@@ -279,6 +286,13 @@ export function KeywordPage() {
           source: idea.source,
         },
       });
+      setIdeas((current) =>
+        current.map((item) =>
+          String(item.keyword ?? "").trim().toLowerCase() === String(idea.keyword ?? "").trim().toLowerCase()
+            ? { ...item, alreadyTracked: true }
+            : item,
+        ),
+      );
       await loadDashboard();
       notify(`Tracking "${idea.keyword}"`, "success");
     });
@@ -331,6 +345,7 @@ export function KeywordPage() {
           <option value="unchanged">Stable</option>
         </Select>
         <Button disabled={!websiteId || isLoading} icon={RefreshCw} onClick={() => run(() => loadDashboard())} variant="secondary">Apply filters</Button>
+        {filtersActive ? <Button disabled={isLoading} onClick={() => { setFilters(initialFilters); run(() => loadDashboard(initialFilters)); }} variant="secondary">Clear filters</Button> : null}
       </Toolbar>
 
       {!websiteId ? <Panel><EmptyState description="Choose a website in the workspace header to load keyword tracking." icon={Search} title="Select a website" /></Panel> : null}
@@ -338,14 +353,20 @@ export function KeywordPage() {
 
       <section aria-label="Keyword movement summary" className="keyword-summary">
         {isLoading && !dashboard ? Array.from({ length: 6 }, (_, index) => <Skeleton key={index} lines={2} />) : (
-          <>
-            <KpiCard label="Tracked" value={dashboard?.summary?.total ?? 0} />
-            <KpiCard changeTone="positive" label="Improved" value={dashboard?.summary?.improved ?? 0} />
-            <KpiCard changeTone="negative" label="Declined" value={dashboard?.summary?.declined ?? 0} />
-            <KpiCard label="Top 3" value={dashboard?.summary?.top3 ?? 0} />
-            <KpiCard label="Top 10" value={dashboard?.summary?.top10 ?? 0} />
-            <KpiCard label="Top 100" value={dashboard?.summary?.top100 ?? 0} />
-          </>
+          (() => {
+            const measured = dashboard?.summary?.measured ?? dashboard?.keywords?.filter((k) => k.movement?.latest != null).length ?? 0;
+            const unmeasuredHint = measured === 0 && (dashboard?.summary?.total ?? 0) > 0 ? "Awaiting rank data" : undefined;
+            return (
+              <>
+                <KpiCard label="Tracked" value={dashboard?.summary?.total ?? 0} change={unmeasuredHint} />
+                <KpiCard changeTone="positive" label="Improved" value={measured > 0 ? (dashboard?.summary?.improved ?? 0) : "—"} change={unmeasuredHint} />
+                <KpiCard changeTone="negative" label="Declined" value={measured > 0 ? (dashboard?.summary?.declined ?? 0) : "—"} change={unmeasuredHint} />
+                <KpiCard label="Top 3" value={measured > 0 ? (dashboard?.summary?.top3 ?? 0) : "—"} />
+                <KpiCard label="Top 10" value={measured > 0 ? (dashboard?.summary?.top10 ?? 0) : "—"} />
+                <KpiCard label="Top 100" value={measured > 0 ? (dashboard?.summary?.top100 ?? 0) : "—"} />
+              </>
+            );
+          })()
         )}
       </section>
 
@@ -448,40 +469,46 @@ export function KeywordPage() {
             <Button disabled={!seed.trim() || isLoading} icon={Search} type="submit">Generate keyword ideas</Button>
           </form>
           <div className="keyword-idea-grid">
-            {ideas.length ? ideas.map((idea) => (
-              <article key={idea.keyword}>
-                <div>
-                  <strong>{idea.keyword}</strong>
-                  <small>
-                    {idea.group} · vol {idea.searchVolume} · diff {idea.difficulty} · opp {idea.opportunityScore}
-                    {idea.recommendedTarget ? ` · target ${idea.recommendedTarget}` : ""}
-                  </small>
-                </div>
-                <Badge tone={idea.coverage === "existing_page" ? "success" : "info"}>
-                  {idea.coverage === "existing_page" ? `${idea.intent} · Existing page` : idea.intent}
-                </Badge>
-                <Button disabled={!websiteId || isLoading || idea.alreadyTracked} onClick={() => trackIdea(idea)} size="sm">
-                  {idea.alreadyTracked ? "Tracked" : "Track"}
-                </Button>
-              </article>
-            )) : <EmptyState description="Enter a seed term to generate research ideas for this market." icon={Search} title="No research ideas yet" />}
+            {ideas.length ? ideas.map((idea) => {
+              const isTracked = Boolean(idea.alreadyTracked || trackedKeywordsSet.has(String(idea.keyword ?? "").trim().toLowerCase()));
+              return (
+                <article key={idea.keyword}>
+                  <div>
+                    <strong>{idea.keyword}</strong>
+                    <small>
+                      {idea.group} · est. vol {idea.searchVolume} · est. diff {idea.difficulty} · opp {idea.opportunityScore}
+                      {idea.recommendedTarget ? ` · target ${idea.recommendedTarget}` : ""}
+                    </small>
+                  </div>
+                  <Badge tone={idea.coverage === "existing_page" ? "success" : "info"}>
+                    {idea.coverage === "existing_page" ? `${idea.intent} · Existing page` : idea.intent}
+                  </Badge>
+                  <Button disabled={!websiteId || isLoading || isTracked} onClick={() => trackIdea(idea)} size="sm">
+                    {isTracked ? "Tracked" : "Track"}
+                  </Button>
+                </article>
+              );
+            }) : <EmptyState description="Enter a seed term to generate research ideas for this market." icon={Search} title="No research ideas yet" />}
           </div>
         </Panel>
       ) : null}
 
       {activeTab === "bulk" ? (
-        <Panel className="keyword-actions" description="Paste a CSV list, generate sample ranking history, or export the current filtered view. Generated history is sample data until a live rank provider is connected." title="Bulk tools">
-          <Textarea aria-label="Keyword CSV data" placeholder="One keyword per line, or CSV with a keyword header" onChange={(event) => setImportCsv(event.target.value)} value={importCsv} />
+        <Panel className="keyword-actions" description="Paste keyword lists or real rank measurements (CSV), generate sample history for chart testing, or export the current view." title="Import and export">
+          <Textarea aria-label="Keyword CSV data" label="Import tracked keywords CSV" placeholder="One keyword per line, or CSV with keyword,searchVolume,intent,location" onChange={(event) => setImportCsv(event.target.value)} value={importCsv} />
           <div className="keyword-action-buttons">
             <Button disabled={!websiteId || isLoading || !importCsv.trim()} icon={Upload} onClick={() => run(async () => {
               const result = await importKeywords({ websiteId, csv: importCsv });
-              if (result.imported) {
-                setFilters(initialFilters);
+              setFilters(initialFilters);
+              if (result.keywords && result.summary) {
+                setDashboard(result);
+                setSelectedKeywordId((current) => result.keywords.some((item) => item.id === current) ? current : result.keywords[0]?.id ?? "");
+              } else {
                 await loadDashboard(initialFilters);
-                setActiveTab("tracked");
-                setImportCsv("");
               }
-              notify(result.imported ? `Imported ${result.imported} keyword${result.imported === 1 ? "" : "s"}${result.skipped ? `, ${result.skipped} already tracked` : ""}` : "Those keywords are already tracked", result.imported ? "success" : "warning");
+              setActiveTab("tracked");
+              setImportCsv("");
+              notify(result.imported ? `Imported ${result.imported} keyword${result.imported === 1 ? "" : "s"}${result.skipped ? `, ${result.skipped} already tracked` : ""}` : "Those keywords are already tracked — showing Tracked keywords", result.imported ? "success" : "info");
             })}>Import CSV</Button>
             <Button disabled={!websiteId || isLoading} icon={Play} onClick={() => run(async () => {
               const response = await generateRankings({ websiteId, days: 30 });
@@ -502,6 +529,18 @@ export function KeywordPage() {
               notify("Sample 90-day ranking history generated", "success");
             })} variant="secondary">Sample 90-day history</Button>
             <Button disabled={!websiteId || isLoading} icon={Download} onClick={handleExport} variant="secondary">Export CSV</Button>
+          </div>
+          <Textarea aria-label="Ranking measurements CSV" label="Import real ranking history CSV (keyword,position,date)" placeholder={"keyword,position,date\ncar wash parramatta,8,2026-12-08"} onChange={(event) => setRankingCsv(event.target.value)} value={rankingCsv} />
+          <div className="keyword-action-buttons">
+            <Button disabled={!websiteId || isLoading || !rankingCsv.trim()} icon={Upload} onClick={() => run(async () => {
+              const result = await importKeywordRankings({ websiteId, csv: rankingCsv });
+              setFilters(initialFilters);
+              setDashboard(result);
+              setSelectedKeywordId(result.keywords?.[0]?.id ?? "");
+              setRankingCsv("");
+              setActiveTab("tracked");
+              notify(`Imported ${result.imported} real ranking observation${result.imported === 1 ? "" : "s"}`, "success");
+            })} variant="secondary">Import rankings CSV</Button>
           </div>
         </Panel>
       ) : null}

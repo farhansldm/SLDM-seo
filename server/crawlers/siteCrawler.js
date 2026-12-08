@@ -131,19 +131,36 @@ function pageDetails(html, response, requestedUrl, loadTimeMs, depth, sitemapUrl
   const missingAltSrcs = [];
   let missingAltImages = 0;
   $("img").each((_, element) => {
-    if (!($(element).attr("alt") ?? "").trim()) {
+    const src = ($(element).attr("src") || $(element).attr("data-src") || "").trim();
+    const style = String($(element).attr("style") ?? "");
+    const width = String($(element).attr("width") ?? "").trim();
+    const height = String($(element).attr("height") ?? "").trim();
+    const isTrackingPixel = /^(?:.*\/tr\?|.*doubleclick\.net|.*google-analytics\.com|.*googletagmanager\.com|.*bat\.bing\.com|.*connect\.facebook\.net)/i.test(src)
+      || (width === "1" && height === "1")
+      || /display\s*:\s*none|visibility\s*:\s*hidden/i.test(style);
+    if (isTrackingPixel) return;
+    const altAttr = $(element).attr("alt");
+    const hasMeaningfulAlt = altAttr !== undefined && (altAttr === "" || altAttr.trim().length > 0);
+    if (!hasMeaningfulAlt) {
       missingAltImages += 1;
-      const src = $(element).attr("src");
       if (src && missingAltSrcs.length < 5) missingAltSrcs.push(src);
     }
   });
 
   const links = $("a[href]").map((_, element) => $(element).attr("href")).get();
+  const hasSpaMount = $("#root, #app, #__next, #__nuxt, [data-reactroot]").length > 0;
+  const hasModuleScript = $('script[type="module"], script[src*="/assets/"]').length > 0;
+  const noscriptText = $("noscript").text().replace(/\s+/g, " ").trim();
 
-  $("script, style, noscript, template").remove();
+  $("script, style, noscript, template, svg").remove();
   const bodyText = $("body").text().replace(/\s+/g, " ").trim();
   const bodyBytes = Buffer.byteLength(bodyText, "utf8");
+  const wordCount = bodyText ? bodyText.split(/\s+/).filter(Boolean).length : 0;
   const textToHtmlRatio = htmlBytes > 0 ? Math.round((bodyBytes / htmlBytes) * 1000) / 1000 : null;
+  const isClientRendered = Boolean(response.status === 200 && wordCount < 45 && (hasSpaMount || (hasModuleScript && htmlBytes > 1500 && !headings.length)));
+  const mainText = $("main, article").first().text().replace(/\s+/g, " ").trim();
+  const metaContext = [title, metaDescription, ogTitle, ogDescription, noscriptText].filter(Boolean).join(" ").trim();
+  const bodySnippet = ((isClientRendered && mainText.length < 40 && metaContext) ? metaContext : (mainText || bodyText)).slice(0, 1500);
 
   return {
     url: finalUrl,
@@ -157,10 +174,11 @@ function pageDetails(html, response, requestedUrl, loadTimeMs, depth, sitemapUrl
     headingHierarchySkipped,
     canonicalUrl,
     isIndexable: !(metaNoindex || xRobotsNoindex),
+    isClientRendered,
     xRobotsNoindex,
-    wordCount: bodyText ? bodyText.split(/\s+/).length : 0,
+    wordCount,
     bodyText,
-    bodySnippet: bodyText.slice(0, 1500),
+    bodySnippet,
     htmlBytes,
     textToHtmlRatio,
     loadTimeMs,
@@ -381,6 +399,14 @@ export class SiteCrawler {
     const queued = new Set([root.href]);
     const visited = new Set();
     const pages = [];
+
+    for (const smUrl of sitemapUrls) {
+      const link = normalizedLink(smUrl, root.href, origin);
+      if (link && !queued.has(link) && queued.size < this.maxPages * 4) {
+        queued.add(link);
+        queue.push({ url: link, depth: 1 });
+      }
+    }
 
     while (queue.length && pages.length < this.maxPages) {
       const current = queue.shift();

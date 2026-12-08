@@ -18,6 +18,7 @@ export const updateKeyword = ({ keywordId, input }) => apiRequest(`/keywords/${k
 export const deleteKeyword = (keywordId) => apiRequest(`/keywords/${keywordId}`, { method: "DELETE" });
 export const createKeywordGroup = ({ websiteId, name }) => apiRequest(`/websites/${websiteId}/keyword-groups`, { method: "POST", body: JSON.stringify({ name }) });
 export const importKeywords = ({ websiteId, csv }) => apiRequest(`/websites/${websiteId}/keywords/import`, { method: "POST", body: JSON.stringify({ csv }) });
+export const importKeywordRankings = ({ websiteId, csv }) => apiRequest(`/websites/${websiteId}/keywords/import-rankings`, { method: "POST", body: JSON.stringify({ csv }) });
 export const generateRankings = ({ websiteId, days }) => apiRequest(`/websites/${websiteId}/keywords/generate-rankings`, { method: "POST", body: JSON.stringify({ days }) });
 export const researchKeywords = ({ seed, location, websiteId }) =>
   apiRequest("/keywords/research", {

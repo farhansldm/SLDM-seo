@@ -1,8 +1,6 @@
-const taskStatuses = { todo: "To do", in_progress: "In progress", blocked: "Blocked", done: "Done", cancelled: "Cancelled" };
+import { countryDefaultLocale, taskStatusLabel } from "../../shared/seoDisplay.js";
 
-export function taskStatusLabel(status) {
-  return taskStatuses[status] ?? status;
-}
+export { countryDefaultLocale, taskStatusLabel };
 
 export function searchEngineLabels(engines) {
   const names = { google: "Google", bing: "Bing" };

@@ -12,6 +12,8 @@ export async function loadSeoWorkspaceContext(
 ) {
   const siteId = website?.id;
   const loadKeywords = ["keyword_expansion", "ranking_explanation", "content_brief", "report_summary", "audit_summary"].includes(type);
+  const loadTasks = ["audit_summary", "report_summary"].includes(type);
+  const loadCompetitors = ["backlink_prospects", "report_summary", "ranking_explanation"].includes(type);
   const loadAudit = true;
 
   let taskQuery = db.from("Task").select("title,category,status,priority,deadline").eq("clientId", clientId);
@@ -25,12 +27,12 @@ export async function loadSeoWorkspaceContext(
     siteId && loadAudit
       ? db.from("CrawlRun").select("*").eq("websiteId", siteId).eq("clientId", clientId).eq("status", "completed").order("completedAt", { ascending: false }).limit(1)
       : empty,
-    taskQuery.order("createdAt", { ascending: false }).limit(25),
+    loadTasks ? taskQuery.order("createdAt", { ascending: false }).limit(25) : empty,
     siteId
       ? db.from("PageMetric").select("recordedAt,url,source,clicks,impressions,organicSessions,avgPosition").eq("websiteId", siteId).order("recordedAt", { ascending: false }).limit(30)
       : empty,
-    siteId
-      ? db.from("Competitor").select("id,domain,priority").eq("websiteId", siteId).eq("clientId", clientId).limit(10)
+    siteId && loadCompetitors
+      ? db.from("Competitor").select("id,domain,priority,source").eq("websiteId", siteId).eq("clientId", clientId).limit(10)
       : empty,
   ]);
 
@@ -42,7 +44,8 @@ export async function loadSeoWorkspaceContext(
   const keywordIds = (kw.data ?? []).map((row: any) => row.id).filter(Boolean);
   const competitorIds = (rivalsRes.data ?? []).map((row: any) => row.id).filter(Boolean);
 
-  const [rankingsRes, crawledUrlsRes, checksRes, linksRes] = await Promise.all([
+  const loadDirectBacklinks = ["backlink_prospects", "report_summary"].includes(type);
+  const [rankingsRes, crawledUrlsRes, checksRes, linksRes, siteLinksRes] = await Promise.all([
     keywordIds.length
       ? db.from("KeywordRanking").select("keywordId,rankPosition,recordedAt,source").in("keywordId", keywordIds).order("recordedAt", { ascending: false }).limit(200)
       : empty,
@@ -53,11 +56,14 @@ export async function loadSeoWorkspaceContext(
       ? db.from("TechnicalCheck").select("*").eq("crawlRunId", latestRun.id).limit(80)
       : empty,
     competitorIds.length
-      ? db.from("CompetitorBacklink").select("competitorId,sourceUrl,targetUrl,domainAuthority,anchorText,source").in("competitorId", competitorIds).limit(30)
+      ? db.from("CompetitorBacklink").select("competitorId,sourceUrl,targetUrl,domainAuthority,anchorText,isDofollow,source").in("competitorId", competitorIds).limit(30)
+      : empty,
+    siteId && loadDirectBacklinks
+      ? db.from("Backlink").select("websiteId,sourceUrl,targetUrl,domainAuthority,anchorText,isDofollow,source").eq("websiteId", siteId).limit(30)
       : empty,
   ]);
 
-  for (const result of [rankingsRes, crawledUrlsRes, checksRes, linksRes]) {
+  for (const result of [rankingsRes, crawledUrlsRes, checksRes, linksRes, siteLinksRes]) {
     if (result.error) throw result.error;
   }
 
@@ -70,6 +76,7 @@ export async function loadSeoWorkspaceContext(
     metrics: metricsRes.data ?? [],
     tasks: tasksRes.data ?? [],
     competitors: rivalsRes.data ?? [],
-    backlinks: linksRes.data ?? [],
+    backlinks: siteLinksRes.data ?? [],
+    competitorBacklinks: linksRes.data ?? [],
   };
 }

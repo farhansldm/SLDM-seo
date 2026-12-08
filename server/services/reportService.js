@@ -90,7 +90,7 @@ function aggregateTechnicalHealth(websites) {
   const scores = latestAudits.map((audit) => audit.overallScore).filter((score) => score != null);
   const openIssues = issues.filter((issue) => !issue.resolved);
   return {
-    averageScore: scores.length ? round(scores.reduce((sum, score) => sum + score, 0) / scores.length) : 0,
+    averageScore: scores.length ? round(scores.reduce((sum, score) => sum + score, 0) / scores.length) : null,
     openIssues: openIssues.length,
     criticalIssues: openIssues.filter((issue) => ["critical", "high"].includes(issue.severity)).length,
     resolvedIssues: issues.filter((issue) => issue.resolved).length,
@@ -124,6 +124,8 @@ export function buildReportSnapshot(client, periodStart, periodEnd) {
     tasks: {
       completed: completed.length,
       open: open.length,
+      inProgress: open.filter((task) => task.status === "in_progress").length,
+      todo: open.filter((task) => task.status === "todo").length,
       blocked: open.filter((task) => task.status === "blocked").length,
       completedTitles: completed.slice(0, 12).map((task) => task.title),
       currentPriorities: open.slice(0, 12).map((task) => ({ title: task.title, priority: task.priority, deadline: task.deadline?.toISOString?.() ?? task.deadline ?? null })),
@@ -134,7 +136,10 @@ export function buildReportSnapshot(client, periodStart, periodEnd) {
 }
 
 function executiveSummary(client, snapshot) {
-  return `${client.companyName} recorded ${snapshot.performance.organicTraffic} organic sessions and ${snapshot.performance.clicks} search clicks during the reporting period. ${snapshot.keywords.improved} tracked keywords improved, ${snapshot.tasks.completed} tasks are complete, and the latest technical health score is ${snapshot.technicalHealth.averageScore}.`;
+  const healthClause = snapshot.technicalHealth.averageScore == null
+    ? "no technical audit has been run yet"
+    : `the latest technical health score is ${snapshot.technicalHealth.averageScore}`;
+  return `${client.companyName} recorded ${snapshot.performance.organicTraffic} organic sessions and ${snapshot.performance.clicks} search clicks during the reporting period. ${snapshot.keywords.improved} tracked keywords improved, ${snapshot.tasks.completed} tasks are complete, and ${healthClause}.`;
 }
 
 export class ReportService {

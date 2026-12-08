@@ -1,6 +1,8 @@
 import { exportKeywordsCsv, parseKeywordCsv } from "../../shared/csv.js";
+import { generateHybridKeywordIdeas } from "../../shared/geminiSeo.js";
 import { generateSmartKeywordIdeas } from "../../shared/seoIntelligenceEngine.js";
 import { canAccessClient } from "../../shared/tenantScope.js";
+import { env } from "../config/env.js";
 
 const csvColumns = [
   "keyword",
@@ -53,7 +55,9 @@ function assertWebsiteAccess(user, website) {
 }
 
 function movementForKeyword(keyword) {
-  const rankings = (keyword.rankings ?? []).filter((ranking) => ranking.rankPosition != null);
+  const all = (keyword.rankings ?? []).filter((ranking) => ranking.rankPosition != null);
+  const measured = all.filter((ranking) => ranking.source !== "mock");
+  const rankings = measured.length ? measured : all;
   const first = rankings[0]?.rankPosition ?? null;
   const latest = rankings.at(-1)?.rankPosition ?? null;
   const previous = rankings.at(-2)?.rankPosition ?? null;
@@ -195,12 +199,14 @@ export class KeywordService {
       this.keywordRepository.findLatestCompletedCrawl?.(websiteId) ?? Promise.resolve(null),
       this.keywordRepository.listKeywords(websiteId, {}),
     ]);
-    return generateSmartKeywordIdeas({
+    return generateHybridKeywordIdeas({
       seed,
       location,
       website,
       crawlRun,
       existingKeywords,
+      apiKey: env.geminiApiKey,
+      model: env.geminiModel,
     });
   }
 
@@ -230,7 +236,8 @@ export class KeywordService {
       seen.add(identity);
       created.push(withMovement(await this.keywordRepository.createKeyword(websiteId, normalized)));
     }
-    return { imported: created.length, skipped, keywords: created };
+    const dashboard = await this.listDashboard(user, websiteId, {});
+    return { ...dashboard, imported: created.length, skipped };
   }
 
   async exportKeywords(user, websiteId, filters) {

@@ -6,10 +6,14 @@ import { createApp } from "../server/app.js";
 import { createAiProvider } from "../server/ai/providerFactory.js";
 import { PrismaKeywordRepository } from "../server/repositories/keywordRepository.js";
 import { evaluateCrawledSite, isUrlBlockedByRobots, parseRobotsTxt, parseSitemapXml } from "../shared/seoAuditEngine.js";
-import { exportKeywordsCsv, parseKeywordCsv } from "../shared/csv.js";
+import { exportKeywordsCsv, parseBacklinksCsv, parseKeywordCsv, parseMetricsCsv, parseRankingsCsv } from "../shared/csv.js";
+import { extractHtmlSignals } from "../shared/htmlExtractor.js";
+import { callGeminiInteractions, generateHybridKeywordIdeas, generateHybridSeoAnalysis } from "../shared/geminiSeo.js";
 import { roles } from "../shared/permissions.js";
+import { countryDefaultLocale } from "../shared/seoDisplay.js";
 import { assertPublicTarget, isPrivateIp } from "../shared/ssrf.js";
 import { generateSeoIntelligence } from "../shared/seoIntelligenceEngine.js";
+import { dueDateLabel } from "../src/lib/formatDate.js";
 
 describe("Security hardening & shared module parity", () => {
   it("blocks IPv4, CGNAT, IPv6, IPv4-mapped IPv6, opaque numeric hosts, and URL credentials", async () => {
@@ -63,7 +67,7 @@ describe("Security hardening & shared module parity", () => {
 
   it("keeps Supabase Edge _shared JS modules identical to root shared modules", () => {
     const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
-    for (const file of ["ssrf.js", "csv.js", "seoAuditEngine.js", "seoIntelligenceEngine.js", "htmlExtractor.js"]) {
+    for (const file of ["ssrf.js", "csv.js", "seoDisplay.js", "seoAuditEngine.js", "seoIntelligenceEngine.js", "geminiSeo.js", "htmlExtractor.js"]) {
       expect(read(`supabase/functions/api/_shared/${file}`)).toBe(read(`shared/${file}`));
     }
   });
@@ -268,5 +272,178 @@ describe("SEO Audit Engine & Local Intelligence Model", () => {
     const allowed = await request(app).get("/api/v1/websites/w1/seo-dashboard").set("Authorization", "Bearer manager");
     expect(allowed.status).toBe(200);
     vi.clearAllMocks();
+  });
+
+  it("decodes HTML entities, allows decorative alt=\"\", skips 1x1 tracking pixels, sets robots found, and avoids latency false-positives", () => {
+    const signals = extractHtmlSignals(
+      `<!doctype html><html><head><title>Sparkle &#038; Shine Car Wash</title><meta property="og:site_name" content="Sparkle Shine"></head><body><header><nav>Menu Home About</nav></header><main><h1>Hand Car Wash &#038; Detailing</h1><img src="/hero.jpg" alt=""><img src="https://www.facebook.com/tr?id=123&ev=PageView" width="1" height="1"><p>Premium ceramic coating in Melbourne.</p></main><footer>Copyright</footer></body></html>`,
+      { finalUrl: "https://sparkle.test/", statusCode: 200, loadTimeMs: 2100 },
+    );
+    expect(signals.title).toBe("Sparkle & Shine Car Wash");
+    expect(signals.h1).toBe("Hand Car Wash & Detailing");
+    expect(signals.missingAltImages).toBe(0);
+    expect(signals.bodySnippet).not.toContain("Menu Home About");
+
+    expect(parseRobotsTxt("").found).toBe(false);
+    expect(parseRobotsTxt("User-agent: *\nAllow: /").found).toBe(true);
+
+    const stableAudit = evaluateCrawledSite({ pages: [{ ...signals, hasViewport: true, hasJsonLd: true, canonicalUrl: "https://sparkle.test/", isIndexable: true, wordCount: 400, missingOpenGraph: [], mixedContentUrls: [], robotsBlocked: false }], robots: parseRobotsTxt("User-agent: *\nAllow: /"), sitemapUrls: new Set(["https://sparkle.test/"]), brokenLinkMap: new Map() });
+    expect(stableAudit.allChecks.some((c) => c.checkType === "slow_page")).toBe(false);
+  });
+
+  it("hides CRM client labels from public briefs, maps country locales, and formats calendar due dates", () => {
+    expect(countryDefaultLocale("Australia")).toBe("en-AU");
+
+    const soonToday = new Date();
+    soonToday.setHours(23, 59, 0, 0);
+    expect(["Due today", "Overdue today"]).toContain(dueDateLabel(soonToday.toISOString()));
+
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    expect(dueDateLabel(tomorrow.toISOString())).toBe("Due in 1d");
+
+    const client = {
+      id: "c1",
+      companyName: "Internal CRM Code {testing}",
+      tasks: [{ title: "Fix titles", status: "in_progress", priority: "high", category: "technical" }],
+    };
+    const website = {
+      id: "w1",
+      domain: "rrcw.com.au",
+      primaryCountry: "Australia",
+      keywords: [{ id: "k1", keyword: "car detailing melbourne", intent: "commercial", searchVolume: 900, difficulty: 30, rankings: [] }],
+      crawlRuns: [{
+        id: "cr1",
+        status: "completed",
+        crawledUrls: [{
+          url: "https://rrcw.com.au/",
+          title: "Red Rose Car Wash &#038; Detailing",
+          h1: "Red Rose Car Wash",
+          statusCode: 200,
+          isIndexable: true,
+          wordCount: 500,
+          signals: { h2s: ["Services"] },
+          checks: [],
+        }],
+      }],
+    };
+    const brief = generateSeoIntelligence({ type: "content_brief", client, website, crawlRun: website.crawlRuns[0], instructions: "car detailing melbourne" });
+    expect(brief.text).not.toContain("{testing}");
+    expect(brief.text).not.toContain("Internal CRM Code");
+    expect(brief.text).not.toContain("in_progress");
+    expect(brief.text).toContain("https://rrcw.com.au/car-detailing-melbourne");
+  });
+
+  it("calls Gemini 4 Interactions API without sampling params and falls back cleanly on error", async () => {
+    let capturedBody = null;
+    let capturedHeaders = null;
+    const mockFetch = async (_url, init) => {
+      capturedHeaders = init.headers;
+      capturedBody = JSON.parse(init.body);
+      return new Response(JSON.stringify({
+        id: "int-123",
+        model: "gemini-4-hydrogen",
+        status: "completed",
+        outputs: [{ type: "text", text: "## Prioritized Recommendations\nFix missing H1 [E1] and publish detailing guide." }],
+        usage: { total_tokens: 420 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+
+    const direct = await callGeminiInteractions({
+      apiKey: "test-key",
+      systemInstruction: "Grounded SEO analyst",
+      input: "Analyze website",
+      fetchImpl: mockFetch,
+    });
+    expect(direct.text).toContain("[E1]");
+    expect(capturedHeaders["Api-Revision"]).toBe("2026-05-20");
+    expect(capturedHeaders["x-goog-api-key"]).toBe("test-key");
+    expect(capturedBody.model).toBe("gemini-4-hydrogen");
+    expect(capturedBody.store).toBe(false);
+    expect(capturedBody.temperature).toBeUndefined();
+    expect(capturedBody.top_p).toBeUndefined();
+    expect(capturedBody.top_k).toBeUndefined();
+
+    const hybridSuccess = await generateHybridSeoAnalysis({
+      type: "audit_summary",
+      client: { companyName: "Internal {testing}" },
+      website: { domain: "rrcw.com.au" },
+      crawlRun: null,
+      apiKey: "test-key",
+      fetchImpl: mockFetch,
+    });
+    expect(hybridSuccess.provider).toBe("gemini");
+    expect(hybridSuccess.providerRequestId).toBe("int-123");
+
+    const hybridFallback = await generateHybridSeoAnalysis({
+      type: "audit_summary",
+      client: { companyName: "Test Site" },
+      website: { domain: "rrcw.com.au" },
+      crawlRun: null,
+      apiKey: "test-key",
+      fetchImpl: async () => new Response(JSON.stringify({ error: { message: "Rate limit" } }), { status: 429 }),
+    });
+    expect(hybridFallback.provider).toBe("local");
+    expect(hybridFallback.fallbackReason).toContain("429");
+
+    const geminiProvider = createAiProvider({ AI_PROVIDER: "gemini", GEMINI_API_KEY: "test-key", GEMINI_MODEL: "gemini-4-hydrogen" });
+    expect(geminiProvider.name).toBe("gemini");
+
+    const kwIdeas = await generateHybridKeywordIdeas({
+      seed: "car wash",
+      location: "Australia",
+      website: { domain: "rrcw.com.au" },
+      crawlRun: null,
+      existingKeywords: [],
+      apiKey: "test-key",
+      fetchImpl: async () => new Response(JSON.stringify({
+        id: "int-kw",
+        outputs: [{ type: "text", text: JSON.stringify([{ keyword: "hand car wash melbourne", group: "core", intent: "transactional", estimatedVolume: 1200, estimatedDifficulty: 34, rationale: "High buyer intent" }]) }],
+      }), { status: 200 }),
+    });
+    expect(kwIdeas.ideas[0]).toMatchObject({ keyword: "hand car wash melbourne", source: "gemini_research_estimate", location: "Australia" });
+  });
+
+  it("handles CSR SPA shells without false missing_h1/thin_content and produces grammatical meta descriptions for long phrases", () => {
+    const csr = extractHtmlSignals(
+      `<!doctype html><html><head><title>RR Car Wash Parramatta</title><script type="module" src="/assets/index.js"></script></head><body><div id="root"></div></body></html>`,
+      { finalUrl: "https://rrcw.com.au/", statusCode: 200, loadTimeMs: 420 },
+    );
+    expect(csr.isClientRendered).toBe(true);
+    const audited = evaluateCrawledSite({ pages: [csr], robots: parseRobotsTxt("User-agent: *\nAllow: /"), sitemapUrls: new Set(["https://rrcw.com.au/"]), brokenLinkMap: new Map() });
+    const types = audited.allChecks.map((c) => c.checkType);
+    expect(types).toContain("client_rendered_content");
+    expect(types).not.toContain("missing_h1");
+    expect(types).not.toContain("thin_content");
+
+    const brief = generateSeoIntelligence({
+      type: "content_brief",
+      client: { companyName: "Square Loans {internal}", tasks: [{ title: "Internal Admin Task", status: "todo", priority: "high" }] },
+      website: { domain: "squareloans.com.au", businessCategory: "Commercial Finance & Loans", primaryCountry: "Australia" },
+      crawlRun: null,
+      instructions: "hand car wash and ceramic detailing services in parramatta",
+    });
+    expect(brief.text).not.toMatch(/and\.\s*`?$/m);
+    expect(brief.text).toContain("FAQPage");
+    expect(brief.text).toContain("YMYL");
+    expect(brief.evidence.some((e) => e.kind === "task")).toBe(false);
+  });
+
+  it("parses GSC/GA4 metrics, keyword rankings, and backlinks CSV imports accurately", () => {
+    const metrics = parseMetricsCsv("Date,Page,Clicks,Impressions,CTR,Position,Organic Sessions\n2026-12-08,/services,\"1,200\",\"14,500\",8.2%,4.3,950");
+    expect(metrics[0]).toMatchObject({ date: "2026-12-08", url: "/services", clicks: 1200, impressions: 14500, ctr: 0.082, avgPosition: 4.3, organicSessions: 950 });
+
+    const ranks = parseRankingsCsv("Query,Position,Date\ncar wash parramatta,6,2026-12-08");
+    expect(ranks[0]).toMatchObject({ keyword: "car wash parramatta", rankPosition: 6, recordedAt: "2026-12-08" });
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const headerlessRanks = parseRankingsCsv("sydney leads,4,2026-12-08\ncar wash,9");
+    expect(headerlessRanks).toEqual([
+      expect.objectContaining({ keyword: "sydney leads", rankPosition: 4, recordedAt: "2026-12-08" }),
+      expect.objectContaining({ keyword: "car wash", rankPosition: 9, recordedAt: todayIso }),
+    ]);
+
+    const links = parseBacklinksCsv("sourceUrl,targetUrl,DA,anchorText,rel\nhttps://directory.au/car-wash,https://rrcw.com.au/,52,RR Car Wash,nofollow");
+    expect(links[0]).toMatchObject({ sourceUrl: "https://directory.au/car-wash", domainAuthority: 52, isDofollow: false });
   });
 });

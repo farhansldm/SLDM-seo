@@ -160,10 +160,19 @@ export function ReportsPage() {
               <div className="report-kpis">
                 <article><span>Organic traffic</span><strong>{data.performance.trend?.length ? number(data.performance.organicTraffic) : "Not available"}</strong></article>
                 <article><span>Clicks</span><strong>{data.performance.trend?.length ? number(data.performance.clicks) : "Not available"}</strong></article>
-                <article><span>Keywords improved</span><strong>{number(data.keywords.improved)}</strong></article>
-                <article><span>SEO health</span><strong>{data.technicalHealth.averageScore == null ? "No audit yet" : data.technicalHealth.averageScore}</strong></article>
-                <article><span>Completed tasks</span><strong>{data.tasks.completed}</strong></article>
-                <article><span>New backlinks</span><strong>{data.backlinks.newLinks}</strong></article>
+                <article>
+                  <span>Keywords improved</span>
+                  <strong>{(data.keywords.measured ?? 0) > 0 || (data.keywords.improved ?? 0) > 0 ? number(data.keywords.improved) : "Awaiting rank checks"}</strong>
+                </article>
+                <article>
+                  <span>Technical SEO health</span>
+                  <strong>{data.technicalHealth.averageScore == null ? "No audit yet" : `${data.technicalHealth.averageScore} (${data.technicalHealth.openIssues ?? 0} open · ${data.technicalHealth.resolvedIssues ?? 0} resolved)`}</strong>
+                </article>
+                <article>
+                  <span>Delivery tasks</span>
+                  <strong>{data.tasks.completed} done · {data.tasks.open ?? 0} open</strong>
+                </article>
+                <article><span>New verified backlinks</span><strong>{data.backlinks.newLinks}</strong></article>
               </div>
 
               <div className="report-chart">

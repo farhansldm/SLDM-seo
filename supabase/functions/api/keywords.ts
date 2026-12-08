@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { authenticate, requirePermission } from "./_shared/auth.ts";
 import { assertWebsite } from "./_shared/data.ts";
-import { exportKeywordsCsv, parseKeywordCsv } from "./_shared/csv.js";
+import { exportKeywordsCsv, parseKeywordCsv, parseRankingsCsv } from "./_shared/csv.js";
 import { body, HttpError, requiredString } from "./_shared/http.ts";
-import { generateSmartKeywordIdeas } from "./_shared/seoIntelligenceEngine.js";
+import { generateHybridKeywordIdeas } from "./_shared/geminiSeo.js";
 
 const read = [
   "keyword:manage_all",
@@ -13,7 +13,10 @@ const read = [
 const manage = ["keyword:manage_all", "keyword:manage_assigned"];
 
 const movement = (r: Record<string, unknown>[]) => {
-  const a = r.map((x) => x.rankPosition as number).filter((x) => x != null);
+  const all = r.filter((x) => x.rankPosition != null);
+  const measured = all.filter((x) => x.source !== "mock");
+  const active = measured.length ? measured : all;
+  const a = active.map((x) => x.rankPosition as number);
   const latest = a.at(-1) ?? null,
     previous = a.at(-2) ?? null;
   return {
@@ -55,8 +58,63 @@ const enrich = (k: Record<string, unknown>) => {
   return { ...k, movement: m, opportunityScore: score };
 };
 
+async function matchCrawledPages(db: SupabaseClient, websiteId: string) {
+  const { data: runs, error: runErr } = await db
+    .from("CrawlRun")
+    .select("id")
+    .eq("websiteId", websiteId)
+    .eq("status", "completed")
+    .order("completedAt", { ascending: false })
+    .limit(1);
+  if (runErr || !runs?.length) return [];
+  const { data: urls, error: urlErr } = await db
+    .from("CrawledUrl")
+    .select("url,title,h1,isIndexable,wordCount")
+    .eq("crawlRunId", runs[0].id)
+    .limit(50);
+  if (urlErr) return [];
+  return urls ?? [];
+}
+
+function resolvePageMatch(keywordText: string, crawledPages: any[]) {
+  if (!crawledPages.length) return { status: "no_crawl", url: null, inTitle: false, inH1: false };
+  const tokens = String(keywordText ?? "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !["for", "and", "the", "with", "near"].includes(w));
+  if (!tokens.length) return { status: "no_match", url: null, inTitle: false, inH1: false };
+  let best = null;
+  let bestScore = 0;
+  for (const page of crawledPages) {
+    const urlText = String(page.url ?? "").toLowerCase();
+    const titleText = String(page.title ?? "").toLowerCase();
+    const h1Text = String(page.h1 ?? "").toLowerCase();
+    let score = 0;
+    for (const token of tokens) {
+      if (titleText.includes(token)) score += 3;
+      if (h1Text.includes(token)) score += 2;
+      if (urlText.includes(token)) score += 2;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = {
+        url: page.url,
+        inTitle: tokens.every((t) => titleText.includes(t)),
+        inH1: tokens.every((t) => h1Text.includes(t)),
+      };
+    }
+  }
+  if (!best || bestScore < 3) return { status: "no_match", url: null, inTitle: false, inH1: false };
+  return {
+    status: best.inTitle || best.inH1 ? "optimized" : "partial",
+    url: best.url,
+    inTitle: best.inTitle,
+    inH1: best.inH1,
+  };
+}
+
 async function dashboard(db: SupabaseClient, websiteId: string, url: URL) {
-  const [{ data: groups, error: gerr }, { data: keywords, error: kerr }] =
+  const [{ data: groups, error: gerr }, { data: keywords, error: kerr }, crawledPages] =
     await Promise.all([
       db.from("KeywordGroup").select("*").eq("websiteId", websiteId),
       db
@@ -64,6 +122,7 @@ async function dashboard(db: SupabaseClient, websiteId: string, url: URL) {
         .select("*")
         .eq("websiteId", websiteId)
         .order("createdAt", { ascending: false }),
+      matchCrawledPages(db, websiteId),
     ]);
   if (gerr) throw gerr;
   if (kerr) throw kerr;
@@ -94,18 +153,20 @@ async function dashboard(db: SupabaseClient, websiteId: string, url: URL) {
       if ((data?.length ?? 0) < 500) break;
     }
   }
-  const enriched = list.map((k) =>
-    enrich({
+  const enriched = list.map((k) => ({
+    ...enrich({
       ...k,
       rankings: rankings.get(k.id) ?? [],
     }),
-  );
+    pageMatch: resolvePageMatch(k.keyword, crawledPages),
+  }));
   const ms = enriched.map((k) => k.movement);
   return {
     groups: groups ?? [],
     keywords: enriched,
     summary: {
       total: enriched.length,
+      measured: ms.filter((x) => x.latest != null).length,
       improved: ms.filter((x) => x.status === "improved").length,
       declined: ms.filter((x) => x.status === "declined").length,
       unchanged: ms.filter((x) => x.status === "unchanged").length,
@@ -201,14 +262,19 @@ export async function keywordRoutes(
       }
     }
 
+    const denoEnv = (globalThis as { Deno?: { env?: { get?: (key: string) => string | undefined } } }).Deno?.env;
+    const geminiApiKey = denoEnv?.get?.("GEMINI_API_KEY") ?? "";
+    const geminiModel = denoEnv?.get?.("GEMINI_MODEL") ?? "";
     return {
       status: 200,
-      payload: generateSmartKeywordIdeas({
+      payload: await generateHybridKeywordIdeas({
         seed,
         location,
         website,
         crawlRun,
         existingKeywords,
+        apiKey: geminiApiKey,
+        model: geminiModel || undefined,
       }),
     };
   }
@@ -270,7 +336,7 @@ export async function keywordRoutes(
     return { status: 201, payload: data };
   }
   const m = path.match(
-    /^\/websites\/([^/]+)\/keywords(?:\/(import|export|generate-rankings))?$/,
+    /^\/websites\/([^/]+)\/keywords(?:\/(import|import-rankings|export|generate-rankings))?$/,
   );
   if (!m) return null;
   const wid = m[1],
@@ -339,13 +405,79 @@ export async function keywordRoutes(
       const { error } = await db.from("Keyword").insert(records);
       if (error) throw error;
     }
+    const refreshed = await dashboard(db, wid, url);
     return {
       status: 201,
       payload: {
+        ...refreshed,
         imported: records.length,
         skipped,
-        keywords: records.map((x) => enrich({ ...x, rankings: [] })),
       },
+    };
+  }
+  if (req.method === "POST" && action === "import-rankings") {
+    requirePermission(user, ...manage);
+    const input = await body(req);
+    let parsed: Record<string, unknown>[];
+    try {
+      parsed = typeof input.csv === "string"
+        ? parseRankingsCsv(input.csv)
+        : Array.isArray(input.rows)
+          ? input.rows
+          : [];
+    } catch (error) {
+      throw new HttpError(422, (error as Error).message);
+    }
+    if (!parsed.length) {
+      throw new HttpError(422, "Provide ranking rows with keyword and rank position (e.g. keyword,position,date)");
+    }
+    const { data: current, error: currErr } = await db.from("Keyword").select("*").eq("websiteId", wid);
+    if (currErr) throw currErr;
+    const byTerm = new Map<string, any>();
+    for (const row of current ?? []) {
+      const k = String(row.keyword ?? "").trim().toLowerCase();
+      if (!byTerm.has(k)) byTerm.set(k, row);
+    }
+    const newKeywords: any[] = [];
+    for (const row of parsed) {
+      const k = String(row.keyword ?? "").trim().toLowerCase();
+      if (!k || byTerm.has(k)) continue;
+      const rec = {
+        id: crypto.randomUUID(),
+        websiteId: wid,
+        ...keywordRecord({
+          keyword: row.keyword,
+          device: row.device ?? "desktop",
+          location: row.location ?? null,
+          source: "csv_import",
+        }),
+      };
+      byTerm.set(k, rec);
+      newKeywords.push(rec);
+    }
+    if (newKeywords.length) {
+      const { error } = await db.from("Keyword").insert(newKeywords);
+      if (error) throw error;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const rankRows = parsed.map((row) => {
+      const kw = byTerm.get(String(row.keyword ?? "").trim().toLowerCase());
+      const rowDate = String(row.recordedAt || today).slice(0, 10);
+      return {
+        id: crypto.randomUUID(),
+        keywordId: kw.id,
+        rankPosition: Number(row.rankPosition),
+        recordedAt: rowDate === today ? new Date().toISOString() : `${rowDate}T12:00:00Z`,
+        source: String(row.source || "csv_import"),
+      };
+    });
+    for (let offset = 0; offset < rankRows.length; offset += 500) {
+      const { error } = await db.from("KeywordRanking").insert(rankRows.slice(offset, offset + 500));
+      if (error) throw error;
+    }
+    return {
+      status: 201,
+      payload: { website, ...(await dashboard(db, wid, url)), imported: rankRows.length },
     };
   }
   if (req.method === "POST" && action === "generate-rankings") {

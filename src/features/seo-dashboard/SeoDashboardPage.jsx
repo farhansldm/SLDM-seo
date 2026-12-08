@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Link2, Radar, RefreshCw } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Link2, Radar, RefreshCw, Upload } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import { Alert, Badge, Button, ContextSummary, DataTable, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Toolbar } from "../../components/ui/index.js";
+import { Alert, Badge, Button, ContextSummary, DataTable, Dialog, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
 import { formatDate, formatDateTime } from "../../lib/formatDate.js";
 import { performanceDataLabel } from "../../lib/workspaceLabels.js";
 import { displaySeoScore } from "../../../shared/seoDisplay.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
-import { fetchSeoDashboard } from "./seoDashboardApi.js";
+import { fetchSeoDashboard, importBacklinks, importSeoMetrics } from "./seoDashboardApi.js";
 
 const viewTabs = [
   { value: "overview", label: "Overview" },
@@ -47,11 +47,14 @@ function ChangeCell({ value }) {
 
 export function SeoDashboardPage() {
   const { selectedWebsite, websiteId } = useWorkspace();
+  const { notify } = useToast();
   const [dashboard, setDashboard] = useState(null);
   const [activeTab, setActiveTab] = useState("overview");
   const [range, setRange] = useState("30");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [importKind, setImportKind] = useState("");
+  const [csvText, setCsvText] = useState("");
 
   async function loadDashboard() {
     if (!websiteId) return;
@@ -119,13 +122,13 @@ export function SeoDashboardPage() {
   const competitorColumns = [
     { key: "name", label: "Competitor", render: (row) => <span><strong>{row.name}</strong><small className="seo-subline">{row.domain}</small></span> },
     { key: "priority", label: "Priority", render: (row) => <Badge tone={row.priority === "high" ? "danger" : row.priority === "medium" ? "warning" : "neutral"}>{row.priority}</Badge> },
-    { key: "keywordCount", label: "Tracked terms" },
+    { key: "status", label: "Data status", render: (row) => <Badge tone={row.isManualOnly ? "warning" : "success"}>{row.isManualOnly ? "Manual watchlist (unverified)" : `${row.keywordCount} measured terms`}</Badge> },
     {
       key: "share",
       label: "Share of voice",
       render: (row) => {
         const match = dashboard?.shareOfVoice?.find((item) => item.domain === row.domain);
-        return match ? `${match.share}%` : "—";
+        return match ? `${match.share}%` : "Not measured";
       },
     },
   ];
@@ -140,7 +143,14 @@ export function SeoDashboardPage() {
   return (
     <main className="page-shell seo-page">
       <PageHeader
-        actions={<Button disabled={!websiteId || isLoading} icon={RefreshCw} onClick={loadDashboard} variant="secondary">Refresh</Button>}
+        actions={(
+          <div className="ui-page-header__actions">
+            {dashboard?.audience !== "client" ? (
+              <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => { setCsvText(""); setImportKind("metrics"); }} variant="secondary">Import GSC / GA4 CSV</Button>
+            ) : null}
+            <Button disabled={!websiteId || isLoading} icon={RefreshCw} onClick={loadDashboard} variant="secondary">Refresh</Button>
+          </div>
+        )}
         description="Review traffic, visibility, rankings, and competitive share of voice for the active website."
         eyebrow="Performance intelligence"
         title="SEO performance"
@@ -174,9 +184,9 @@ export function SeoDashboardPage() {
           </section>
 
           <section aria-label="SEO key metrics" className="seo-kpis">
-            <KpiCard label="Organic traffic" value={kpis.organicTraffic ?? "Not available"} />
-            <KpiCard label="Clicks" value={kpis.clicks ?? "Not available"} />
-            <KpiCard label="Impressions" value={kpis.impressions ?? "Not available"} />
+            <KpiCard label="Organic traffic" value={kpis.organicTraffic == null ? "Not available" : new Intl.NumberFormat().format(kpis.organicTraffic)} />
+            <KpiCard label="Clicks" value={kpis.clicks == null ? "Not available" : new Intl.NumberFormat().format(kpis.clicks)} />
+            <KpiCard label="Impressions" value={kpis.impressions == null ? "Not available" : new Intl.NumberFormat().format(kpis.impressions)} />
             <KpiCard label="CTR" value={percent(kpis.ctr)} />
             <KpiCard label="Avg position" value={kpis.averagePosition || "—"} />
             <KpiCard label="SEO score" value={displaySeoScore(kpis.seoScore, selectedWebsite)} />
@@ -252,43 +262,63 @@ export function SeoDashboardPage() {
                     </BarChart>
                   </ResponsiveContainer>
                   </div>
-                ) : <EmptyState description="Add competitors to estimate comparative visibility." icon={Radar} title="No share of voice yet" />}
+                ) : <EmptyState description="Connect measured rankings and add competitors to measure comparative visibility." icon={Radar} title="No share of voice yet" />}
               </Panel>
             </section>
           ) : null}
 
           {activeTab === "keywords" ? (
-            <section className="seo-grid lower">
-              <Panel title="Ranking summary">
-                <div className="movement-list">
-                  <span>Improved <strong>{kpis.rankingMovement.improved}</strong></span>
-                  <span>Declined <strong>{kpis.rankingMovement.declined}</strong></span>
-                  <span>Stable <strong>{kpis.rankingMovement.unchanged}</strong></span>
-                  <span>Top 3 <strong>{kpis.rankingMovement.top3}</strong></span>
-                  <span>Top 10 <strong>{kpis.rankingMovement.top10}</strong></span>
-                  <span>Top 100 <strong>{kpis.rankingMovement.top100}</strong></span>
-                </div>
-              </Panel>
-              <Panel actions={<Link className="panel-link" to="/keywords">Manage keywords</Link>} title="Top ranking keywords">
-                <DataTable caption="Top keywords" columns={keywordColumns} empty={<EmptyState title="No keyword rankings" />} rows={dashboard.topKeywords} rowKey="keyword" />
-              </Panel>
-              <Panel title="Top pages">
-                <DataTable caption="Top pages" columns={pageColumns} empty={<EmptyState title="No page metrics" />} rows={dashboard.topPages} rowKey="url" />
-              </Panel>
-              <Panel title="Keyword distribution">
-                {(dashboard.trends.distribution ?? []).length ? (
-                  <ResponsiveContainer height={240} width="100%">
-                    <BarChart data={dashboard.trends.distribution}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--color-divider)" />
-                      <XAxis dataKey="bucket" />
-                      <YAxis allowDecimals={false} />
-                      <Tooltip content={<ChartTooltip />} />
-                      <Bar dataKey="count" fill="var(--chart-1)" name="Keywords" />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : <EmptyState title="No distribution data" />}
-              </Panel>
-            </section>
+            (() => {
+              const measured = kpis.rankingMovement.measured ?? (dashboard.topKeywords?.length ?? 0);
+              const trackedTotal = dashboard.trackedKeywordsCount ?? measured;
+              return (
+                <section className="seo-grid lower">
+                  <Panel description={measured === 0 && trackedTotal > 0 ? `${trackedTotal} tracked keywords awaiting SERP check or rank CSV import` : undefined} title="Ranking summary">
+                    <div className="movement-list">
+                      <span>Improved <strong>{measured > 0 ? kpis.rankingMovement.improved : "—"}</strong></span>
+                      <span>Declined <strong>{measured > 0 ? kpis.rankingMovement.declined : "—"}</strong></span>
+                      <span>Stable <strong>{measured > 0 ? kpis.rankingMovement.unchanged : "—"}</strong></span>
+                      <span>Top 3 <strong>{measured > 0 ? kpis.rankingMovement.top3 : "—"}</strong></span>
+                      <span>Top 10 <strong>{measured > 0 ? kpis.rankingMovement.top10 : "—"}</strong></span>
+                      <span>Top 100 <strong>{measured > 0 ? kpis.rankingMovement.top100 : "—"}</strong></span>
+                    </div>
+                  </Panel>
+                  <Panel actions={<Link className="panel-link" to="/keywords">Manage keywords</Link>} title="Top ranking keywords">
+                    <DataTable
+                      caption="Top keywords"
+                      columns={keywordColumns}
+                      empty={
+                        <EmptyState
+                          action={<Link className="panel-link" to="/keywords">Open Tracked keywords & import ranks</Link>}
+                          description={trackedTotal > 0
+                            ? `${trackedTotal} keyword${trackedTotal === 1 ? " is" : "s are"} tracked on Keywords. Import real SERP positions to display top ranking positions.`
+                            : "Add keywords on the Keywords page to begin tracking."}
+                          title={trackedTotal > 0 ? `${trackedTotal} keywords awaiting rank checks` : "No keyword rankings"}
+                        />
+                      }
+                      rows={dashboard.topKeywords}
+                      rowKey="keyword"
+                    />
+                  </Panel>
+                  <Panel title="Top pages">
+                    <DataTable caption="Top pages" columns={pageColumns} empty={<EmptyState description="Import a Search Console Pages CSV to view top pages." title="No page metrics" />} rows={dashboard.topPages} rowKey="url" />
+                  </Panel>
+                  <Panel title="Keyword distribution">
+                    {(dashboard.trends.distribution ?? []).length && measured > 0 ? (
+                      <ResponsiveContainer height={240} width="100%">
+                        <BarChart data={dashboard.trends.distribution}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--color-divider)" />
+                          <XAxis dataKey="bucket" />
+                          <YAxis allowDecimals={false} />
+                          <Tooltip content={<ChartTooltip />} />
+                          <Bar dataKey="count" fill="var(--chart-1)" name="Keywords" />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    ) : <EmptyState description={trackedTotal > 0 ? `${trackedTotal} keywords tracked — distribution populates once rank positions are recorded.` : "Track keywords and record rankings to see position distribution."} title="No distribution data" />}
+                  </Panel>
+                </section>
+              );
+            })()
           ) : null}
 
           {activeTab === "competitors" ? (
@@ -307,11 +337,15 @@ export function SeoDashboardPage() {
           ) : null}
 
           {activeTab === "backlinks" ? (
-            <Panel description={`${kpis.backlinks} known backlinks for this website`} title="Backlink research">
+            <Panel
+              actions={dashboard?.audience !== "client" ? <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => { setCsvText(""); setImportKind("backlinks"); }} size="sm" variant="secondary">Import backlinks CSV</Button> : null}
+              description={`${kpis.backlinks} verified backlinks for this website`}
+              title="Backlink research"
+            >
               <DataTable
                 caption="Backlinks"
                 columns={backlinkColumns}
-                empty={<EmptyState description="Backlinks appear when link discovery or demo data is available for this website." icon={Link2} title="No backlinks yet" />}
+                empty={<EmptyState description="Import a Google Search Console Links or Ahrefs/Semrush backlink CSV to populate verified referring domains." icon={Link2} title="No verified backlinks yet" />}
                 rows={dashboard.backlinks ?? []}
               />
             </Panel>
@@ -320,6 +354,52 @@ export function SeoDashboardPage() {
       ) : !isLoading && websiteId && error ? (
         <Panel><ErrorState action={<Button onClick={loadDashboard}>Try again</Button>} description={error} title="Performance unavailable" /></Panel>
       ) : null}
+
+      <Dialog
+        description={importKind === "backlinks"
+          ? "Paste backlinks CSV (sourceUrl, targetUrl, domainAuthority, anchorText, rel)."
+          : "Paste exported Search Console or GA4 CSV (date, url, clicks, impressions, ctr, position, organicSessions)."}
+        onClose={() => setImportKind("")}
+        open={Boolean(importKind)}
+        title={importKind === "backlinks" ? "Import backlinks CSV" : "Import GSC / GA4 metrics CSV"}
+      >
+        <form
+          className="ui-form-stack"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            setError("");
+            setIsLoading(true);
+            try {
+              const res = importKind === "backlinks"
+                ? await importBacklinks({ websiteId, csv: csvText })
+                : await importSeoMetrics({ websiteId, csv: csvText });
+              notify(`Imported ${res.imported} ${importKind === "backlinks" ? "backlink" : "metric"} row${res.imported === 1 ? "" : "s"}`, "success");
+              setImportKind("");
+              setCsvText("");
+              await loadDashboard();
+            } catch (reqErr) {
+              setError(reqErr.message);
+            } finally {
+              setIsLoading(false);
+            }
+          }}
+        >
+          <Textarea
+            label="CSV data"
+            onChange={(event) => setCsvText(event.target.value)}
+            placeholder={importKind === "backlinks"
+              ? "sourceUrl,targetUrl,domainAuthority,anchorText,dofollow\nhttps://directory.example/list,https://site.com/,48,Site Brand,true"
+              : "date,url,clicks,impressions,ctr,position,organicSessions\n2026-12-08,/,145,3200,4.5%,6.2,190"}
+            required
+            rows={7}
+            value={csvText}
+          />
+          <div className="ui-confirm-actions">
+            <Button onClick={() => setImportKind("")} variant="secondary">Cancel</Button>
+            <Button disabled={!csvText.trim() || isLoading} type="submit">{isLoading ? "Importing..." : "Import data"}</Button>
+          </div>
+        </form>
+      </Dialog>
     </main>
   );
 }

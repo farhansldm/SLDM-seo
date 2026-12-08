@@ -157,7 +157,7 @@ export class TaskService {
     assertTaskAccess(user, task);
     const comment = await this.repository.createComment(taskId, { authorId: user.id, comment: input.comment, isInternal: true });
     await this.recordActivity(user, taskId, "task.comment_added", { commentId: comment.id });
-    return { comment };
+    return { comment, task: await this.repository.findTaskById(taskId) };
   }
 
   async addAttachment(user, taskId, input) {
@@ -165,7 +165,7 @@ export class TaskService {
     assertTaskAccess(user, task);
     const attachment = await this.repository.createAttachment(taskId, { fileUrl: input.fileUrl, uploadedBy: user.id });
     await this.recordActivity(user, taskId, "task.attachment_added", { attachmentId: attachment.id, fileUrl: attachment.fileUrl });
-    return { attachment };
+    return { attachment, task: await this.repository.findTaskById(taskId) };
   }
 
   async getWorkload(user) {
@@ -221,33 +221,41 @@ export class TaskService {
   }
 
   async notifyAssignment(task, userId) {
-    await this.repository.createNotification({ userId, message: `Task assigned: ${task.title}`, link: `/tasks?task=${task.id}` });
+    try {
+      await this.repository.createNotification({ userId, message: `Task assigned: ${task.title}`, link: `/tasks?task=${task.id}` });
+    } catch (error) {
+      console.error("notifyAssignment error:", error);
+    }
   }
 
   async syncDeadlineAlert(task) {
-    const existing = await this.repository.findOpenTaskAlert(task.id);
-    if (task.status === "done" || task.status === "cancelled" || !task.deadline) {
-      if (existing) await this.repository.resolveAlert(existing.id);
-      return;
+    try {
+      const existing = await this.repository.findOpenTaskAlert(task.id);
+      if (task.status === "done" || task.status === "cancelled" || !task.deadline) {
+        if (existing) await this.repository.resolveAlert(existing.id);
+        return;
+      }
+      const deadline = new Date(task.deadline);
+      const threshold = Date.now() + 48 * 60 * 60 * 1000;
+      if (deadline.getTime() > threshold) {
+        if (existing) await this.repository.resolveAlert(existing.id);
+        return;
+      }
+      if (existing) return;
+      await this.repository.createAlert({
+        agencyId: task.client.agencyId,
+        clientId: task.clientId,
+        websiteId: task.websiteId,
+        alertType: "task_deadline",
+        severity: deadline < new Date() ? "high" : "medium",
+        title: deadline < new Date() ? `Overdue task: ${task.title}` : `Task deadline approaching: ${task.title}`,
+        message: `Deadline: ${deadline.toISOString()}`,
+        entityType: "task",
+        entityId: task.id,
+      });
+    } catch (error) {
+      console.error("syncDeadlineAlert error:", error);
     }
-    const deadline = new Date(task.deadline);
-    const threshold = Date.now() + 48 * 60 * 60 * 1000;
-    if (deadline.getTime() > threshold) {
-      if (existing) await this.repository.resolveAlert(existing.id);
-      return;
-    }
-    if (existing) return;
-    await this.repository.createAlert({
-      agencyId: task.client.agencyId,
-      clientId: task.clientId,
-      websiteId: task.websiteId,
-      alertType: "task_deadline",
-      severity: deadline < new Date() ? "high" : "medium",
-      title: deadline < new Date() ? `Overdue task: ${task.title}` : `Task deadline approaching: ${task.title}`,
-      message: `Deadline: ${deadline.toISOString()}`,
-      entityType: "task",
-      entityId: task.id,
-    });
   }
 
   recordActivity(user, entityId, action, metadata) {
