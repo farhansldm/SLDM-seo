@@ -20,6 +20,22 @@ export const HealthDataSchema = z.object({
   db: z.string().optional(),
   phase: z.number().optional(),
   runtime: z.string().optional(),
+  storage: z
+    .object({
+      exportsWritable: z.boolean(),
+      logsWritable: z.boolean(),
+    })
+    .optional(),
+  cron: z
+    .object({
+      serviceKey: z.string(),
+      healthy: z.boolean(),
+      lastRanAt: z.string().nullable(),
+      ageSeconds: z.number().int().nullable(),
+      maxAllowedSeconds: z.number().int().positive(),
+    })
+    .optional(),
+  warnings: z.array(z.string()).optional(),
   timestamp: z.string(),
 });
 

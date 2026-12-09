@@ -153,3 +153,8 @@ export const AgentAnalyticsDataSchema = z.object({
   }),
   calibratedWeights: z.array(CalibratedIndustryWeightSchema),
 });
+
+export type CriticGateResult = z.infer<typeof CriticGateResultSchema>;
+export type AgentEpisode = z.infer<typeof AgentEpisodeSchema>;
+export type LearnedRule = z.infer<typeof LearnedRuleSchema>;
+export type AgentAnalyticsData = z.infer<typeof AgentAnalyticsDataSchema>;

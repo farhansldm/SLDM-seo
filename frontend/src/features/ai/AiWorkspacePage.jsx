@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import MarkdownIt from "markdown-it";
-import { Check, Clock3, RefreshCw, Send, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Brain, Check, Clock3, RefreshCw, Send, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 
-import { Alert, Badge, Button, ContextSummary, EmptyState, ErrorState, PageHeader, Panel, Select, Skeleton, StatusIndicator, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
+import { Alert, Badge, Button, ContextSummary, EmptyState, ErrorState, Input, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
 import { formatDateTime } from "../../lib/formatDate.js";
+import { fetchAgentEpisodes, fetchLearnedRules, generateAgentEpisode } from "../agent/agentApi.ts";
+import { LearningDashboard } from "../agent/LearningDashboard.tsx";
+import { RecommendationCard } from "../agent/RecommendationCard.tsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { fetchAiHistory, fetchAiWorkflows, generateAiResearch, reviewAiResearch } from "./aiApi.js";
@@ -41,6 +44,10 @@ export function AiWorkspacePage() {
   const { clientId, selectedClient, selectedWebsite, websiteId } = useWorkspace();
   const { notify } = useToast();
   const canReview = ["admin", "seo_lead"].includes(user?.role ?? "");
+  const [studioTab, setStudioTab] = useState("agent");
+  const [episodes, setEpisodes] = useState(/** @type {any[]} */ ([]));
+  const [learnedRules, setLearnedRules] = useState(/** @type {any[]} */ ([]));
+  const [agentForm, setAgentForm] = useState({ taskType: "content_brief", primaryKeyword: "", targetUrl: "", instructions: "" });
   const [workflows, setWorkflows] = useState(/** @type {any[]} */ ([]));
   const [history, setHistory] = useState(/** @type {any[]} */ ([]));
   const [selected, setSelected] = useState(/** @type {any} */ (null));
@@ -48,6 +55,16 @@ export function AiWorkspacePage() {
   const [filter, setFilter] = useState("all");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+
+  async function refreshAgentWorkspace() {
+    if (!websiteId) return;
+    const [epRes, ruleRes] = await Promise.all([
+      fetchAgentEpisodes({ projectId: websiteId, limit: 25 }).catch(() => ({ episodes: [] })),
+      fetchLearnedRules().catch(() => ({ rules: [] })),
+    ]);
+    setEpisodes(epRes.episodes ?? []);
+    setLearnedRules(ruleRes.rules ?? []);
+  }
 
   /** @param {() => Promise<void>} callback */
   async function run(callback) {
@@ -84,6 +101,16 @@ export function AiWorkspacePage() {
         setWorkflows(workflowResponse.workflows);
         setHistory(historyResponse.requests);
         setSelected(historyResponse.requests[0] ?? null);
+        if (websiteId) {
+          const [epRes, ruleRes] = await Promise.all([
+            fetchAgentEpisodes({ projectId: websiteId, limit: 25 }).catch(() => ({ episodes: [] })),
+            fetchLearnedRules().catch(() => ({ rules: [] })),
+          ]);
+          if (active) {
+            setEpisodes(epRes.episodes ?? []);
+            setLearnedRules(ruleRes.rules ?? []);
+          }
+        }
       } catch (requestError) {
         if (active) setError(requestError instanceof Error ? requestError.message : "Failed to load AI workspace");
       } finally {
@@ -91,7 +118,7 @@ export function AiWorkspacePage() {
       }
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [clientId]);
+  }, [clientId, websiteId]);
 
   /** @type {any[]} */
   const visibleHistory = useMemo(() => {
@@ -143,11 +170,87 @@ export function AiWorkspacePage() {
           <option value="rejected">Rejected</option>
           <option value="failed">Failed</option>
         </Select>
-        <Button disabled={isLoading} icon={RefreshCw} onClick={() => run(load)} variant="secondary">Refresh</Button>
+        <Button disabled={isLoading} icon={RefreshCw} onClick={() => run(async () => { await Promise.all([load(), refreshAgentWorkspace()]); })} variant="secondary">Refresh</Button>
       </Toolbar>
+
+      <Tabs
+        active={studioTab}
+        ariaLabel="AI workspace views"
+        items={[
+          { value: "agent", label: "Self-Learning Agent & Feedback" },
+          { value: "learning", label: "Learning Analytics & Rule Queue" },
+          { value: "legacy", label: "Research Drafts" },
+        ]}
+        onChange={setStudioTab}
+      />
 
       {error ? <Alert tone="error" title="AI workspace request failed">{error}</Alert> : null}
 
+      {studioTab === "agent" ? (
+        <section className="ui-form-stack">
+          <Panel description="Generate critic-verified SEO deliverables grounded in workspace SERP & DOM telemetry." title="Run Self-Learning SEO Agent">
+            <form
+              className="ui-form-stack"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run(async () => {
+                  if (!websiteId) throw new Error("Select a project from the workspace header first");
+                  const res = await generateAgentEpisode({
+                    projectId: websiteId,
+                    taskType: /** @type {any} */ (agentForm.taskType),
+                    primaryKeyword: agentForm.primaryKeyword,
+                    targetUrl: agentForm.targetUrl || null,
+                    instructions: agentForm.instructions,
+                  });
+                  setEpisodes((prev) => [res.episode, ...prev]);
+                  notify(`Episode generated (Critic ${res.episode.criticScore}/100)`, "success");
+                });
+              }}
+            >
+              <div className="ui-form-grid">
+                <Select label="Agent Task" onChange={(/** @type {any} */ event) => setAgentForm({ ...agentForm, taskType: event.target.value })} value={agentForm.taskType}>
+                  <option value="content_brief">Content brief</option>
+                  <option value="meta_optimization">Meta &amp; title optimization</option>
+                  <option value="schema_generation">JSON-LD schema generation</option>
+                  <option value="keyword_expansion">Keyword expansion</option>
+                  <option value="audit_remediation">Technical remediation</option>
+                  <option value="ranking_explanation">Ranking movement diagnosis</option>
+                </Select>
+                <Input label="Primary Keyword" onChange={(/** @type {any} */ event) => setAgentForm({ ...agentForm, primaryKeyword: event.target.value })} placeholder="e.g. ceramic coating parramatta" required value={agentForm.primaryKeyword} />
+              </div>
+              <Input label="Target URL (optional)" onChange={(/** @type {any} */ event) => setAgentForm({ ...agentForm, targetUrl: event.target.value })} placeholder="https://example.com.au/service-page" value={agentForm.targetUrl} />
+              <Textarea label="Specialist Direction" onChange={(/** @type {any} */ event) => setAgentForm({ ...agentForm, instructions: event.target.value })} placeholder="Tone, local market focus, conversion CTA, or competitor differentiators..." rows={3} value={agentForm.instructions} />
+              <div className="ui-confirm-actions">
+                <Button disabled={isLoading || !websiteId || !agentForm.primaryKeyword.trim()} icon={Brain} type="submit">
+                  {isLoading ? "Running Pre-Flight Critic..." : "Generate Verified Deliverable"}
+                </Button>
+              </div>
+            </form>
+          </Panel>
+
+          {episodes.length ? (
+            episodes.map((ep) => (
+              <RecommendationCard
+                canDeployLive={canReview}
+                episode={ep}
+                key={ep.id}
+                learnedRules={learnedRules}
+                onFeedbackComplete={refreshAgentWorkspace}
+              />
+            ))
+          ) : (
+            <Panel>
+              <EmptyState description="Run the Self-Learning Agent above to generate a 5-gate critic-verified deliverable with inline training feedback." icon={Brain} title="No agent episodes yet for this project" />
+            </Panel>
+          )}
+        </section>
+      ) : null}
+
+      {studioTab === "learning" ? (
+        <LearningDashboard canModerateGlobalRules={canReview} />
+      ) : null}
+
+      {studioTab === "legacy" ? (
       <section className="ai-layout">
         <aside className="ai-controls">
           <Panel description="Choose a workflow and research direction for the active client." title="New research">
@@ -259,6 +362,7 @@ export function AiWorkspacePage() {
           )}
         </section>
       </section>
+      ) : null}
     </main>
   );
 }

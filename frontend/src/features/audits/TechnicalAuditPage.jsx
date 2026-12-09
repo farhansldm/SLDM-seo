@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Download, FileSpreadsheet, FileText, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { Activity, Download, FileSpreadsheet, FileText, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 
-import { Alert, Badge, Button, ContextSummary, DataTable, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Toolbar, useToast } from "../../components/ui/index.js";
+import { Alert, Badge, Button, ContextSummary, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Toolbar, VirtualizedDataTable, useToast } from "../../components/ui/index.js";
 import { countLabel, formatDateTime } from "../../lib/formatDate.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
+import { AuditSyncDrawer } from "./AuditSyncDrawer.tsx";
 import { createAuditExport, downloadAuditExport, fetchAuditRun, fetchAuditRuns, resolveAuditIssue, runTechnicalAudit } from "./auditApi.js";
 
 /** @param {any} run */
@@ -41,16 +43,48 @@ function groupLabel(checkType) {
 export function TechnicalAuditPage() {
   const { refreshClients, refreshWebsites, selectedWebsite, websiteId } = useWorkspace();
   const { notify } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [runs, setRuns] = useState(/** @type {any[]} */ ([]));
   const [selected, setSelected] = useState(/** @type {any} */ (null));
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [severity, setSeverity] = useState("all");
-  const [repairStatus, setRepairStatus] = useState("open");
-  const [groupBy, setGroupBy] = useState("severity");
+  const [severity, setSeverityState] = useState(() => searchParams.get("severity") || "all");
+  const [repairStatus, setRepairStatusState] = useState(() => searchParams.get("repair") || "open");
+  const [groupBy, setGroupByState] = useState(() => searchParams.get("groupBy") || "severity");
   const [page, setPage] = useState(1);
   const [progress, setProgress] = useState("");
   const [jobState, setJobState] = useState(/** @type {any} */ (null));
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  /** @param {string} next */
+  function setSeverity(next) {
+    setSeverityState(next);
+    setSearchParams((prev) => {
+      const u = new URLSearchParams(prev);
+      if (next && next !== "all") u.set("severity", next); else u.delete("severity");
+      return u;
+    }, { replace: true });
+  }
+
+  /** @param {string} next */
+  function setRepairStatus(next) {
+    setRepairStatusState(next);
+    setSearchParams((prev) => {
+      const u = new URLSearchParams(prev);
+      if (next && next !== "open") u.set("repair", next); else u.delete("repair");
+      return u;
+    }, { replace: true });
+  }
+
+  /** @param {string} next */
+  function setGroupBy(next) {
+    setGroupByState(next);
+    setSearchParams((prev) => {
+      const u = new URLSearchParams(prev);
+      if (next && next !== "severity") u.set("groupBy", next); else u.delete("groupBy");
+      return u;
+    }, { replace: true });
+  }
 
   /** @param {() => Promise<void>} callback */
   async function action(callback) {
@@ -123,6 +157,7 @@ export function TechnicalAuditPage() {
 
   async function runAudit() {
     if (!websiteId) throw new Error("Select a project from the workspace header first");
+    setDrawerOpen(true);
     setProgress(`Queueing ${selectedWebsite?.domain ?? "website"}`);
     let response;
     try {
@@ -224,6 +259,7 @@ export function TechnicalAuditPage() {
         <Button disabled={isLoading || !websiteId} icon={RefreshCw} onClick={() => action(() => loadRuns(true))} variant="secondary">Refresh history</Button>
         {activeRun?.id ? (
           <>
+            <Button icon={Activity} onClick={() => setDrawerOpen(true)} size="sm" variant="secondary">Progress drawer</Button>
             <Button disabled={isLoading} icon={FileSpreadsheet} onClick={() => action(() => handleExport("csv"))} size="sm" variant="secondary">Export CSV</Button>
             <Button disabled={isLoading} icon={FileText} onClick={() => action(() => handleExport("html"))} size="sm" variant="secondary">HTML Report</Button>
             <Button disabled={isLoading} icon={Download} onClick={() => action(() => handleExport("pdf"))} size="sm" variant="secondary">PDF Report</Button>
@@ -354,11 +390,33 @@ export function TechnicalAuditPage() {
                 <h3>{group.key}</h3>
                 <Badge tone={groupBy === "severity" ? severityTone(group.key) : "neutral"}>{group.checks.length}</Badge>
               </header>
-              <DataTable caption={`${group.key} issues`} columns={columns} rows={group.checks} rowKey={(/** @type {any} */ check) => check.id ?? `${check.url}-${check.checkType}`} />
+              <VirtualizedDataTable
+                caption={`${group.key} issues`}
+                columns={columns}
+                rowKey={(/** @type {any} */ check) => check.id ?? `${check.url}-${check.checkType}`}
+                rows={group.checks}
+                searchable
+                searchPlaceholder={`Filter ${group.key} issues by URL or rule...`}
+                urlSyncKey="audit"
+              />
             </section>
           ))}
         </Panel>
       </section>
+
+      <AuditSyncDrawer
+        auditRunId={activeRun?.id}
+        crawledCount={activeRun?.totalUrls ?? activeRun?.crawledUrls?.length ?? 0}
+        domain={selectedWebsite?.domain}
+        isExporting={isLoading}
+        job={jobState}
+        onClose={() => setDrawerOpen(false)}
+        onExport={(format) => action(() => handleExport(format))}
+        onRefresh={activeRun?.id ? () => action(() => openRun(activeRun.id, page)) : undefined}
+        open={drawerOpen}
+        runStatus={activeRun?.status}
+        totalIssues={checks.length}
+      />
     </main>
   );
 }

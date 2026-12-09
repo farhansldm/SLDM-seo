@@ -12,6 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@tanstack/react-table": "^8.21.3",
+    "@tanstack/react-virtual": "^3.14.32",
     "lucide-react": "1.72.0",
     "markdown-it": "15.0.3",
     "mermaid": "12.3.0",

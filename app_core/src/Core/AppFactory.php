@@ -115,14 +115,12 @@ final class AppFactory
         $agentController = new AgentController($pdo, $seoAgent);
 
         // Health
-        $router->get('/health', static function () use ($pdo): Response {
-            $pdo->query('SELECT 1');
-            return Response::ok([
-                'status' => 'ok',
-                'db' => 'ok',
-                'phase' => 2,
-                'runtime' => 'php-' . PHP_VERSION,
-                'timestamp' => gmdate('c'),
+        $router->get('/health', static function () use ($pdo, $config): Response {
+            $check = HealthService::check($pdo, $config);
+            return new Response($check['statusCode'], [
+                'ok' => $check['statusCode'] < 500,
+                'data' => $check['payload'],
+                'error' => null,
             ]);
         });
 

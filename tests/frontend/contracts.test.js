@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -35,6 +37,8 @@ import {
   ModeratedRuleDataSchema,
   SubmitFeedbackRequestSchema,
 } from "../../frontend/src/shared/schemas/agent.schema.ts";
+import { VirtualizedDataTable } from "../../frontend/src/components/ui/VirtualizedDataTable.tsx";
+import { REJECT_REASON_CHIPS } from "../../frontend/src/features/agent/RecommendationCard.tsx";
 
 describe("Phase 2 Zod API contracts", () => {
   it("validates only the 4 company RBAC roles", () => {
@@ -500,5 +504,66 @@ describe("Phase 5 Zod self-learning agent contracts", () => {
         ],
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("Phase 6 virtualization, health telemetry & agent reject chips", () => {
+  it("validates enhanced /api/health schema with storage and cron heartbeat fields", () => {
+    const res = HealthDataSchema.safeParse({
+      status: "degraded",
+      db: "ok",
+      phase: 6,
+      runtime: "php-8.3.0",
+      storage: { exportsWritable: true, logsWritable: true },
+      cron: {
+        serviceKey: "cron_queue_worker",
+        healthy: false,
+        lastRanAt: "2026-12-09 10:00:00",
+        ageSeconds: 245,
+        maxAllowedSeconds: 180,
+      },
+      warnings: ["cPanel cron worker heartbeat is stale (245s ago; max 180s)."],
+      timestamp: "2026-12-09T10:04:05+00:00",
+    });
+    expect(res.success).toBe(true);
+  });
+
+  it("includes all 6 1-click reject reason chips on RecommendationCard", () => {
+    const ids = REJECT_REASON_CHIPS.map((c) => c.id);
+    expect(ids).toEqual([
+      "wrong_search_intent",
+      "inaccurate_metric",
+      "keyword_stuffed",
+      "missed_serp_competitor_angle",
+      "invalid_technical_fix",
+      "brand_tone_mismatch",
+    ]);
+  });
+
+  it("virtualizes 50,000 rows via TanStack Table + Virtual without rendering all DOM rows", () => {
+    const rows = Array.from({ length: 50000 }, (_, i) => ({
+      id: `row-${i}`,
+      keyword: `ceramic coating keyword ${i}`,
+      volume: 100 + i,
+    }));
+
+    const html = renderToStaticMarkup(
+      createElement(VirtualizedDataTable, {
+        caption: "50k stress test",
+        columns: [
+          { key: "keyword", label: "Keyword" },
+          { key: "volume", label: "Volume" },
+        ],
+        rows,
+        searchable: true,
+        estimateRowHeight: 52,
+        maxHeight: 520,
+      }),
+    );
+
+    expect(html).toContain("50,000 rows");
+    const renderedBodyRows = (html.match(/data-index="/g) ?? []).length;
+    expect(renderedBodyRows).toBeGreaterThan(0);
+    expect(renderedBodyRows).toBeLessThan(60);
   });
 });

@@ -3,10 +3,11 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, Link2, Radar, RefreshCw, Uplo
 import { Link } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import { Alert, Badge, Button, ContextSummary, DataTable, Dialog, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
+import { Alert, Badge, Button, ContextSummary, Dialog, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, VirtualizedDataTable, useToast } from "../../components/ui/index.js";
 import { formatDate, formatDateTime } from "../../lib/formatDate.js";
 import { performanceDataLabel } from "../../lib/workspaceLabels.js";
 import { displaySeoScore } from "../../shared/seoDisplay.js";
+import { fetchProjectGscSnapshots, queueProjectGscSync } from "../keywords/telemetryApi.ts";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { fetchSeoDashboard, importBacklinks, importSeoMetrics } from "./seoDashboardApi.js";
 
@@ -54,6 +55,7 @@ export function SeoDashboardPage() {
   const { selectedWebsite, websiteId } = useWorkspace();
   const { notify } = useToast();
   const [dashboard, setDashboard] = useState(/** @type {any} */ (null));
+  const [gscRows, setGscRows] = useState(/** @type {any[]} */ ([]));
   const [activeTab, setActiveTab] = useState("overview");
   const [range, setRange] = useState("30");
   const [error, setError] = useState("");
@@ -66,7 +68,12 @@ export function SeoDashboardPage() {
     setError("");
     setIsLoading(true);
     try {
-      setDashboard(await fetchSeoDashboard({ websiteId }));
+      const [dashRes, gscRes] = await Promise.all([
+        fetchSeoDashboard({ websiteId }),
+        fetchProjectGscSnapshots(websiteId, 1000).catch(() => ({ snapshots: [] })),
+      ]);
+      setDashboard(dashRes);
+      setGscRows(gscRes.snapshots ?? []);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Failed to load SEO dashboard");
       setDashboard(null);
@@ -79,12 +86,19 @@ export function SeoDashboardPage() {
     let active = true;
     const timeout = window.setTimeout(async () => {
       setDashboard(null);
+      setGscRows([]);
       setError("");
       if (!websiteId) return;
       setIsLoading(true);
       try {
-        const response = await fetchSeoDashboard({ websiteId });
-        if (active) setDashboard(response);
+        const [response, gscRes] = await Promise.all([
+          fetchSeoDashboard({ websiteId }),
+          fetchProjectGscSnapshots(websiteId, 1000).catch(() => ({ snapshots: [] })),
+        ]);
+        if (active) {
+          setDashboard(response);
+          setGscRows(gscRes.snapshots ?? []);
+        }
       } catch (requestError) {
         if (active) setError(requestError instanceof Error ? requestError.message : "Failed to load SEO dashboard");
       } finally {
@@ -145,13 +159,40 @@ export function SeoDashboardPage() {
     { key: "discoveredAt", label: "Found", render: (/** @type {any} */ row) => formatDate(row.discoveredAt, "—") },
   ];
 
+  const gscColumns = [
+    { key: "snapshotDate", label: "Date", sortValue: (/** @type {any} */ row) => row.snapshotDate ?? "" },
+    { key: "queryText", label: "Query", sortValue: (/** @type {any} */ row) => String(row.queryText ?? "").toLowerCase() },
+    { key: "pageUrl", label: "Page URL", render: (/** @type {any} */ row) => <span className="audit-url" title={row.pageUrl}>{row.pageUrl}</span> },
+    { key: "clicks", label: "Clicks", sortValue: (/** @type {any} */ row) => Number(row.clicks ?? 0) },
+    { key: "impressions", label: "Impressions", sortValue: (/** @type {any} */ row) => Number(row.impressions ?? 0) },
+    { key: "ctr", label: "CTR", sortValue: (/** @type {any} */ row) => Number(row.ctr ?? 0), render: (/** @type {any} */ row) => `${Math.round(Number(row.ctr ?? 0) * 1000) / 10}%` },
+    { key: "avgPosition", label: "Position", sortValue: (/** @type {any} */ row) => Number(row.avgPosition ?? 0) },
+  ];
+
+  async function triggerGscSync() {
+    if (!websiteId) return;
+    setError("");
+    setIsLoading(true);
+    try {
+      const queued = await queueProjectGscSync(websiteId);
+      notify(`Queued 28-day GSC sync (${queued.startDate} to ${queued.endDate})`, "success");
+    } catch (reqErr) {
+      setError(reqErr instanceof Error ? reqErr.message : "Failed to queue GSC sync");
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
   return (
     <main className="page-shell seo-page">
       <PageHeader
         actions={(
           <div className="ui-page-header__actions">
             {dashboard?.audience !== "client" ? (
-              <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => { setCsvText(""); setImportKind("metrics"); }} variant="secondary">Import GSC / GA4 CSV</Button>
+              <>
+                <Button disabled={!websiteId || isLoading} icon={RefreshCw} onClick={triggerGscSync} variant="secondary">Sync GSC API</Button>
+                <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => { setCsvText(""); setImportKind("metrics"); }} variant="secondary">Import GSC / GA4 CSV</Button>
+              </>
             ) : null}
             <Button disabled={!websiteId || isLoading} icon={RefreshCw} onClick={loadDashboard} variant="secondary">Refresh</Button>
           </div>
@@ -289,7 +330,7 @@ export function SeoDashboardPage() {
                     </div>
                   </Panel>
                   <Panel actions={<Link className="panel-link" to="/keywords">Manage keywords</Link>} title="Top ranking keywords">
-                    <DataTable
+                    <VirtualizedDataTable
                       caption="Top keywords"
                       columns={keywordColumns}
                       empty={
@@ -301,12 +342,27 @@ export function SeoDashboardPage() {
                           title={trackedTotal > 0 ? `${trackedTotal} keywords awaiting rank checks` : "No keyword rankings"}
                         />
                       }
-                      rows={dashboard.topKeywords}
                       rowKey="keyword"
+                      rows={dashboard.topKeywords}
+                      searchable
+                      searchPlaceholder="Filter ranking keywords..."
+                      urlSyncKey="gscKw"
                     />
                   </Panel>
                   <Panel title="Top pages">
-                    <DataTable caption="Top pages" columns={pageColumns} empty={<EmptyState description="Import a Search Console Pages CSV to view top pages." title="No page metrics" />} rows={dashboard.topPages} rowKey="url" />
+                    <VirtualizedDataTable caption="Top pages" columns={pageColumns} empty={<EmptyState description="Import a Search Console Pages CSV to view top pages." title="No page metrics" />} rowKey="url" rows={dashboard.topPages} searchable searchPlaceholder="Filter top pages..." urlSyncKey="gscPages" />
+                  </Panel>
+                  <Panel description={`${gscRows.length} synced Search Console query/page records`} title="GSC Query & Page Performance">
+                    <VirtualizedDataTable
+                      caption="GSC Query & Page Performance"
+                      columns={gscColumns}
+                      empty={<EmptyState description="Connect a Search Console property on the project and run Sync GSC API to stream query performance." title="No live GSC snapshots yet" />}
+                      rowKey="id"
+                      rows={gscRows}
+                      searchable
+                      searchPlaceholder="Filter queries or landing URLs..."
+                      urlSyncKey="gsc"
+                    />
                   </Panel>
                   <Panel title="Keyword distribution">
                     {(dashboard.trends.distribution ?? []).length && measured > 0 ? (
@@ -332,11 +388,14 @@ export function SeoDashboardPage() {
               description="Domains compared for share of voice and ranking coverage"
               title="Competitor research"
             >
-              <DataTable
+              <VirtualizedDataTable
                 caption="Competitors"
                 columns={competitorColumns}
                 empty={<EmptyState action={<Link className="panel-link" to="/websites">Add competitors</Link>} description="Add competitor domains on the website settings page to unlock comparative research." icon={Radar} title="No competitors tracked" />}
                 rows={dashboard.competitors ?? []}
+                searchable
+                searchPlaceholder="Filter competitor domains..."
+                urlSyncKey="comp"
               />
             </Panel>
           ) : null}
@@ -347,11 +406,14 @@ export function SeoDashboardPage() {
               description={`${kpis.backlinks} verified backlinks for this website`}
               title="Backlink research"
             >
-              <DataTable
+              <VirtualizedDataTable
                 caption="Backlinks"
                 columns={backlinkColumns}
                 empty={<EmptyState description="Import a Google Search Console Links or Ahrefs/Semrush backlink CSV to populate verified referring domains." icon={Link2} title="No verified backlinks yet" />}
                 rows={dashboard.backlinks ?? []}
+                searchable
+                searchPlaceholder="Filter backlinks by URL or anchor..."
+                urlSyncKey="bl"
               />
             </Panel>
           ) : null}

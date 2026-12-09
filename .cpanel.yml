@@ -1,0 +1,12 @@
+---
+deployment:
+  tasks:
+    - export DEPLOY_ROOT="/home/$USER"
+    - export APP_CORE_DEST="$DEPLOY_ROOT/app_core"
+    - export STORAGE_DEST="$DEPLOY_ROOT/storage"
+    - export PUBLIC_DEST="$DEPLOY_ROOT/public_html"
+    - /bin/mkdir -p "$APP_CORE_DEST" "$STORAGE_DEST/exports" "$STORAGE_DEST/logs" "$PUBLIC_DEST"
+    - /bin/chmod 750 "$STORAGE_DEST" "$STORAGE_DEST/exports" "$STORAGE_DEST/logs"
+    - /usr/bin/rsync -av --delete --exclude='config/env.php' --exclude='vendor/' app_core/ "$APP_CORE_DEST/"
+    - if [ -f "$APP_CORE_DEST/composer.json" ] && command -v composer >/dev/null 2>&1; then (cd "$APP_CORE_DEST" && composer install --no-dev --optimize-autoloader --no-interaction); fi
+    - /usr/bin/rsync -av --delete --exclude='.well-known/' public_html/ "$PUBLIC_DEST/"

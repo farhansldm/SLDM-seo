@@ -29,8 +29,10 @@ export default defineConfig(({ command }) => {
           codeSplitting: {
             groups: [
               { name: "react-vendor", test: /node_modules[\\/]react(?:-dom|-router|-router-dom)?[\\/]/ },
+              { name: "table-vendor", test: /node_modules[\\/]@tanstack[\\/]/ },
               { name: "icons-vendor", test: /node_modules[\\/]lucide-react[\\/]/ },
               { name: "charts-vendor", test: /node_modules[\\/]recharts[\\/]/ },
+              { name: "markdown-vendor", test: /node_modules[\\/]markdown-it[\\/]/ },
             ],
           },
         },

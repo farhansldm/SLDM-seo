@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, ChevronDown, ChevronsLeft, LogOut, Menu, PanelLeftOpen, UserRound, X } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
+import { Alert } from "../components/ui/index.js";
+import { apiRequest } from "../lib/apiClient.ts";
+import { HealthDataSchema } from "../shared/schemas/apiEnvelope.schema.ts";
 import { useAuth } from "../features/auth/AuthProvider.jsx";
 import { useWorkspace } from "../features/workspace/WorkspaceProvider.jsx";
 import { navigationForRole, titleForPath } from "./navigation.js";
@@ -23,10 +26,44 @@ export function AppShell() {
   const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem(COLLAPSED_KEY) === "true");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [healthWarning, setHealthWarning] = useState("");
   /** @type {import("react").MutableRefObject<HTMLDivElement | null>} */
   const accountRef = useRef(null);
   const groups = useMemo(() => navigationForRole(user?.role), [user?.role]);
   const pageTitle = titleForPath(pathname);
+  const isOpsUser = ["admin", "seo_lead"].includes(user?.role ?? "");
+
+  useEffect(() => {
+    if (!isOpsUser) {
+      return undefined;
+    }
+    let active = true;
+    async function checkHealth() {
+      try {
+        const res = await apiRequest("/health", { schema: HealthDataSchema, skipRefresh: true });
+        if (!active) return;
+        if (res.cron && !res.cron.healthy) {
+          setHealthWarning(
+            res.cron.ageSeconds == null
+              ? "Background worker heartbeat missing — verify cPanel process_queue.php cron."
+              : `Background worker cron stopped (${res.cron.ageSeconds}s since last heartbeat).`,
+          );
+        } else if (res.warnings?.length) {
+          setHealthWarning(res.warnings[0]);
+        } else {
+          setHealthWarning("");
+        }
+      } catch {
+        // Ignore transient offline errors during background polling
+      }
+    }
+    void checkHealth();
+    const timer = window.setInterval(() => void checkHealth(), 60000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isOpsUser]);
 
   useEffect(() => {
     /** @param {KeyboardEvent} event */
@@ -127,6 +164,11 @@ export function AppShell() {
           </div>
         </header>
         <div className="app-content" id="main-content" tabIndex={-1}>
+          {isOpsUser && healthWarning ? (
+            <div className="cron-health-banner">
+              <Alert tone="warning" title="cPanel Worker Health Warning">{healthWarning}</Alert>
+            </div>
+          ) : null}
           <Outlet />
         </div>
       </div>

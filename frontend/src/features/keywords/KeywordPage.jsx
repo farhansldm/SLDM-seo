@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Download, Minus, Pencil, Play, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import { Alert, Badge, Button, ContextSummary, DataTable, Dialog, EmptyState, ErrorState, Input, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, useToast } from "../../components/ui/index.js";
+import { Alert, Badge, Button, ContextSummary, Dialog, EmptyState, ErrorState, Input, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, VirtualizedDataTable, useToast } from "../../components/ui/index.js";
 import { formatDate } from "../../lib/formatDate.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { createKeyword, createKeywordGroup, deleteKeyword, exportKeywords, fetchKeywordDashboard, generateRankings, importKeywordRankings, importKeywords, researchKeywords, updateKeyword } from "./keywordApi.js";
@@ -78,8 +79,39 @@ function RankingHistoryChart({ rows }) {
 export function KeywordPage() {
   const { selectedWebsite, websiteId } = useWorkspace();
   const { notify } = useToast();
-  const [filters, setFilters] = useState(initialFilters);
-  const [activeTab, setActiveTab] = useState("tracked");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [filters, setFiltersState] = useState(() => ({
+    q: searchParams.get("q") ?? "",
+    intent: searchParams.get("intent") ?? "",
+    device: searchParams.get("device") ?? "",
+    location: searchParams.get("location") ?? "",
+    movement: searchParams.get("movement") ?? "",
+  }));
+  const [activeTab, setActiveTabState] = useState(() => searchParams.get("tab") || "tracked");
+
+  /** @type {(nextFilters: typeof initialFilters) => void} */
+  const setFilters = useCallback((nextFilters) => {
+    setFiltersState(nextFilters);
+    setSearchParams((prev) => {
+      const updated = new URLSearchParams(prev);
+      for (const key of /** @type {const} */ (["q", "intent", "device", "location", "movement"])) {
+        if (nextFilters[key]) updated.set(key, nextFilters[key]);
+        else updated.delete(key);
+      }
+      return updated;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  /** @param {string} nextTab */
+  function setActiveTab(nextTab) {
+    setActiveTabState(nextTab);
+    setSearchParams((prev) => {
+      const updated = new URLSearchParams(prev);
+      if (nextTab && nextTab !== "tracked") updated.set("tab", nextTab);
+      else updated.delete("tab");
+      return updated;
+    }, { replace: true });
+  }
   const [keywordForm, setKeywordForm] = useState(initialKeyword);
   const [importCsv, setImportCsv] = useState("");
   const [rankingCsv, setRankingCsv] = useState("");
@@ -108,17 +140,22 @@ export function KeywordPage() {
     setSelectedKeywordId((current) => response.keywords.some((/** @type {any} */ item) => item.id === current) ? current : response.keywords[0]?.id ?? "");
   }
 
+  const initialLoadWebsiteRef = useRef(websiteId);
+
   useEffect(() => {
     let active = true;
+    const switchedWebsite = initialLoadWebsiteRef.current !== websiteId;
+    initialLoadWebsiteRef.current = websiteId;
     const timeout = window.setTimeout(async () => {
       setError("");
       setDashboard(null);
       setIdeas([]);
-      setFilters(initialFilters);
+      if (switchedWebsite) setFilters(initialFilters);
       if (!websiteId) return;
       setIsLoading(true);
       try {
-        const response = await fetchKeywordDashboard({ websiteId, filters: initialFilters });
+        const activeFilters = switchedWebsite ? initialFilters : filters;
+        const response = await fetchKeywordDashboard({ websiteId, filters: activeFilters });
         if (!active) return;
         setDashboard(response);
         setSelectedKeywordId(response.keywords[0]?.id ?? "");
@@ -129,7 +166,8 @@ export function KeywordPage() {
       }
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [websiteId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [websiteId, setFilters]);
 
   const market = websiteLocation(selectedWebsite);
   const filtersActive = Boolean(filters.q || filters.intent || filters.device || filters.location || filters.movement);
@@ -163,6 +201,7 @@ export function KeywordPage() {
     {
       key: "keyword",
       label: "Keyword",
+      sortValue: (/** @type {any} */ row) => String(row.keyword ?? "").toLowerCase(),
       render: (/** @type {any} */ row) => (
         <button className="keyword-select-button" onClick={() => { setSelectedKeywordId(row.id); setActiveTab("tracked"); }} type="button">
           <strong>{row.keyword}</strong>
@@ -170,10 +209,11 @@ export function KeywordPage() {
         </button>
       ),
     },
-    { key: "intent", label: "Intent", render: (/** @type {any} */ row) => <Badge tone="info">{row.intent ?? "Unknown"}</Badge> },
+    { key: "intent", label: "Intent", sortValue: (/** @type {any} */ row) => String(row.intent ?? ""), render: (/** @type {any} */ row) => <Badge tone="info">{row.intent ?? "Unknown"}</Badge> },
     {
       key: "searchVolume",
       label: "Volume",
+      sortValue: (/** @type {any} */ row) => Number(row.searchVolume ?? -1),
       render: (/** @type {any} */ row) => {
         if (row.searchVolume == null) return "-";
         const estimated = ["seo_model_estimate", "gemini_research_estimate", "gemini_seo_model", "seed"].includes(row.source);
@@ -183,16 +223,18 @@ export function KeywordPage() {
     {
       key: "difficulty",
       label: "Difficulty",
+      sortValue: (/** @type {any} */ row) => Number(row.difficulty ?? -1),
       render: (/** @type {any} */ row) => {
         if (row.difficulty == null) return "-";
         const estimated = ["seo_model_estimate", "gemini_research_estimate", "gemini_seo_model", "seed"].includes(row.source);
         return estimated ? `${row.difficulty} (Est.)` : row.difficulty;
       },
     },
-    { key: "latest", label: "Position", render: (/** @type {any} */ row) => row.movement?.latest ?? "—" },
+    { key: "latest", label: "Position", sortValue: (/** @type {any} */ row) => Number(row.movement?.latest ?? 999), render: (/** @type {any} */ row) => row.movement?.latest ?? "—" },
     {
       key: "pageMatch",
       label: "On-page match",
+      sortValue: (/** @type {any} */ row) => String(row.pageMatch?.status ?? "z"),
       render: (/** @type {any} */ row) => {
         const status = row.pageMatch?.status;
         if (!status || status === "no_crawl") return <span className="keyword-unmeasured">Run audit</span>;
@@ -204,6 +246,7 @@ export function KeywordPage() {
     {
       key: "movement",
       label: "Movement",
+      sortValue: (/** @type {any} */ row) => (row.movement?.previous != null && row.movement?.latest != null ? row.movement.previous - row.movement.latest : -9999),
       render: (/** @type {any} */ row) => {
         const change = row.movement?.previous != null && row.movement?.latest != null ? row.movement.previous - row.movement.latest : null;
         return <MovementBadge change={change} status={row.movement?.status} />;
@@ -212,6 +255,7 @@ export function KeywordPage() {
     {
       key: "actions",
       label: "Actions",
+      sortable: false,
       render: (/** @type {any} */ row) => (
         <div className="audit-row-actions">
           <Button onClick={() => openEditor(row)} size="sm" variant="secondary" icon={Pencil}>Edit</Button>
@@ -443,7 +487,7 @@ export function KeywordPage() {
             {isLoading && !dashboard ? <Skeleton lines={6} /> : error && !dashboard ? (
               <ErrorState action={<Button onClick={() => run(() => loadDashboard())}>Try again</Button>} description={error} title="Keywords unavailable" />
             ) : (
-              <DataTable
+              <VirtualizedDataTable
                 caption="Tracked keywords"
                 columns={columns}
                 empty={filtersActive
@@ -451,6 +495,9 @@ export function KeywordPage() {
                   : <EmptyState action={<Button icon={Search} onClick={openAdd}>Add keyword</Button>} description="Add a keyword, import a CSV, or research ideas to begin tracking." title="No tracked keywords" />}
                 rowClassName={(/** @type {any} */ row) => row.id === selectedKeyword?.id ? "is-selected" : undefined}
                 rows={visibleKeywords}
+                searchable
+                searchPlaceholder="Instant filter across all tracked keywords..."
+                urlSyncKey="kw"
               />
             )}
           </Panel>
