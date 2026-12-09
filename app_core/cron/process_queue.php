@@ -20,12 +20,14 @@ if (PHP_SAPI !== 'cli') {
 
 require_once dirname(__DIR__) . '/bootstrap.php';
 
+use App\Core\Crypto;
 use App\Core\Database;
 use App\Core\Logger;
 use App\Crawler\DomAnalyzer;
 use App\Crawler\SafeHttpClient;
 use App\Queue\CrawlWorker;
 use App\Queue\JobQueue;
+use App\Telemetry\GscClient;
 
 $startMicro = microtime(true);
 $maxSeconds = defined('SLDM_WORKER_MAX_SECONDS') ? (float) SLDM_WORKER_MAX_SECONDS : 50.0;
@@ -60,6 +62,11 @@ $failed = 0;
 $recovered = ['requeued' => 0, 'deadLettered' => 0];
 
 try {
+    $config = is_array($GLOBALS['sldm_config'] ?? null) ? $GLOBALS['sldm_config'] : [];
+    $dbCfg = is_array($config['db'] ?? null) ? $config['db'] : [];
+    $appCfg = is_array($config['app'] ?? null) ? $config['app'] : [];
+    $telemetryCfg = is_array($config['telemetry'] ?? null) ? $config['telemetry'] : [];
+
     $pdo = Database::instance($dbCfg);
     $queue = new JobQueue($pdo, $logger);
     $http = new SafeHttpClient(
@@ -72,6 +79,15 @@ try {
     );
     $dom = new DomAnalyzer();
     $crawlWorker = new CrawlWorker($pdo, $queue, $http, $dom, $logger);
+    $crypto = new Crypto((string) ($appCfg['master_key'] ?? 'fallback-master-key-change-me'));
+    $gscClient = new GscClient(
+        $pdo,
+        $crypto,
+        (string) ($telemetryCfg['gsc_client_id'] ?? ''),
+        (string) ($telemetryCfg['gsc_client_secret'] ?? ''),
+        null,
+        $logger
+    );
 
     $recovered = $queue->recoverStaleLocks($staleMinutes);
 
@@ -97,6 +113,19 @@ try {
             $jobType = (string) ($job['jobType'] ?? '');
             if ($jobType === 'crawl_audit') {
                 $crawlWorker->handleJob($job);
+            } elseif ($jobType === 'gsc_sync') {
+                $jobPayload = is_array($job['payload'] ?? null) ? $job['payload'] : [];
+                $queue->updateProgress((string) $job['id'], 20, 'Fetching Search Analytics from Google Search Console');
+                $syncResult = $gscClient->syncProjectSnapshots(
+                    (string) ($job['workspaceId'] ?? ''),
+                    (string) ($jobPayload['projectId'] ?? $job['projectId'] ?? ''),
+                    isset($jobPayload['startDate']) ? (string) $jobPayload['startDate'] : null,
+                    isset($jobPayload['endDate']) ? (string) $jobPayload['endDate'] : null
+                );
+                $queue->markCompleted(
+                    (string) $job['id'],
+                    sprintf('Synced %d GSC page-query rows', (int) $syncResult['syncedRows'])
+                );
             } else {
                 throw new RuntimeException("Unsupported job type '{$jobType}'.");
             }

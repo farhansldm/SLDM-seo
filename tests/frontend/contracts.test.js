@@ -16,9 +16,25 @@ import {
   TriggerAuditResponseDataSchema,
 } from "../../frontend/src/shared/schemas/audit.schema.ts";
 import {
+  GscSyncQueuedDataSchema,
+  KeywordResearchDataSchema,
+  PsiAnalyzeDataSchema,
+  SerpGapAnalysisDataSchema,
+} from "../../frontend/src/shared/schemas/telemetry.schema.ts";
+import {
   CreateProjectRequestSchema,
   ProjectSchema,
 } from "../../frontend/src/shared/schemas/project.schema.ts";
+import {
+  AgentAnalyticsDataSchema,
+  AgentEpisodeListDataSchema,
+  FeedbackResultDataSchema,
+  GenerateEpisodeDataSchema,
+  GenerateEpisodeRequestSchema,
+  LearnedRuleListDataSchema,
+  ModeratedRuleDataSchema,
+  SubmitFeedbackRequestSchema,
+} from "../../frontend/src/shared/schemas/agent.schema.ts";
 
 describe("Phase 2 Zod API contracts", () => {
   it("validates only the 4 company RBAC roles", () => {
@@ -221,6 +237,267 @@ describe("Phase 2 Zod API contracts", () => {
           downloadUrl: "/api/exports/exp-1",
           createdAt: "2026-12-09T00:00:00Z",
         },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("validates Phase 4 keyword telemetry, SERP gap IQR, PSI, and GSC sync contracts", () => {
+    expect(
+      KeywordResearchDataSchema.safeParse({
+        keywords: [
+          {
+            cacheKey: "abc123",
+            keyword: "ceramic coating parramatta",
+            locationCode: 2036,
+            languageCode: "en",
+            searchVolume: 1900,
+            cpc: 6.45,
+            competition: 0.72,
+            kdScore: 48,
+            intent: "commercial",
+            monthlyTrends: [{ year: 2026, month: 11, searchVolume: 2100 }],
+            topSerp: [
+              {
+                rank: 1,
+                url: "https://comp1.example/ceramic",
+                domain: "comp1.example",
+                title: "Ceramic Coating Parramatta",
+                referringDomains: 45,
+                domainRank: 58,
+              },
+            ],
+            cacheHit: true,
+          },
+        ],
+        cacheHits: 1,
+        apiCalls: 0,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      SerpGapAnalysisDataSchema.safeParse({
+        keyword: "ceramic coating parramatta",
+        locationCode: 2036,
+        languageCode: "en",
+        competitorsAnalyzed: 5,
+        wordCountBenchmarks: {
+          p25: 1100,
+          median: 1400,
+          p75: 1800,
+          recommendedMin: 1100,
+          recommendedMax: 1800,
+          targetWordCount: 400,
+          assessment: "under_iqr",
+        },
+        structureBenchmarks: {
+          medianHeadingDepth: 8,
+          targetHeadingDepth: 2,
+          medianInternalLinks: 12,
+          targetInternalLinks: 3,
+          internalLinkRatio: 0.25,
+        },
+        dominant_page_format: "guide_or_article",
+        dominantPageFormat: "guide_or_article",
+        recommendedSchemaTypes: ["Article", "FAQPage"],
+        missing_schema_types: ["FAQPage"],
+        missingSchemaTypes: ["FAQPage"],
+        must_cover_entities: [{ term: "hydrophobic sealant", competitorCount: 4, outOf: 5 }],
+        mustCoverEntities: [{ term: "hydrophobic sealant", competitorCount: 4, outOf: 5 }],
+        coveredEntities: [],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      PsiAnalyzeDataSchema.safeParse({
+        url: "https://rrcw.com.au/",
+        analyzedAt: "2026-12-09T00:00:00Z",
+        strategies: {
+          mobile: {
+            strategy: "mobile",
+            crux: { overallCategory: "FAST", lcpMs: 1850, inpMs: 120, cls: 0.04 },
+            lighthouse: {
+              performanceScore: 91,
+              seoScore: 98,
+              accessibilityScore: 93,
+              bestPracticesScore: 96,
+              fcpMs: 920,
+              lcpMs: 1800,
+              tbtMs: 85,
+              cls: 0.04,
+            },
+            opportunities: [],
+          },
+        },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      GscSyncQueuedDataSchema.safeParse({
+        queued: true,
+        projectId: "proj-1",
+        startDate: "2026-11-09",
+        endDate: "2026-12-08",
+        job: {
+          id: "job-1",
+          status: "pending",
+          progressPct: 0,
+          progressMessage: "Queued for worker execution",
+        },
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("Phase 5 Zod self-learning agent contracts", () => {
+  it("validates generation request defaults and rejects unknown task types", () => {
+    const parsed = GenerateEpisodeRequestSchema.safeParse({
+      projectId: "proj-1",
+      primaryKeyword: "ceramic coating parramatta",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.taskType).toBe("content_brief");
+    }
+
+    expect(
+      GenerateEpisodeRequestSchema.safeParse({
+        projectId: "proj-1",
+        taskType: "invented_workflow",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates episode payloads, critic reports, and repair bounds", () => {
+    const episodePayload = {
+      id: "ep-1",
+      workspaceId: "ws-1",
+      projectId: "proj-1",
+      taskType: "content_brief",
+      targetUrl: "https://rrcw.com.au/ceramic-coating",
+      primaryKeyword: "ceramic coating parramatta",
+      industryTag: "automotive",
+      retrievedRuleIds: ["rule-1"],
+      output: { title: "Ceramic Coating Parramatta" },
+      criticScore: 100,
+      criticPassed: true,
+      criticReport: {
+        score: 100,
+        passed: true,
+        gates: {
+          pixel_widths: { passed: true, details: "Title 460px, Meta 740px OK." },
+        },
+        failures: [],
+        metrics: {
+          titlePixelWidth: 460,
+          metaPixelWidth: 740,
+          entityCoverageRatio: 1,
+          keywordDensityPct: 1.4,
+          wordCount: 820,
+        },
+      },
+      repairAttempts: 1,
+      teamStatus: "pending_review",
+      appliedAt: null,
+      rewardScore: null,
+      modelUsed: "gemini-4-hydrogen",
+      durationMs: 1420,
+      createdAt: "2026-12-09 10:00:00",
+    };
+
+    expect(GenerateEpisodeDataSchema.safeParse({ episode: episodePayload }).success).toBe(true);
+    expect(AgentEpisodeListDataSchema.safeParse({ episodes: [episodePayload] }).success).toBe(true);
+
+    expect(
+      GenerateEpisodeDataSchema.safeParse({
+        episode: { ...episodePayload, repairAttempts: 3 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates team feedback, learned rule moderation, and analytics envelopes", () => {
+    expect(
+      SubmitFeedbackRequestSchema.safeParse({
+        action: "edited",
+        reasonCode: "missing_warranty_entity",
+        correctedOutput: { title: "Updated SEO Title" },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      FeedbackResultDataSchema.safeParse({
+        feedbackId: "fb-1",
+        episodeId: "ep-1",
+        teamStatus: "applied_live",
+        createdAt: "2026-12-09 10:05:00",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      LearnedRuleListDataSchema.safeParse({
+        rules: [
+          {
+            id: "rule-1",
+            sourceEpisodeId: "ep-1",
+            taskType: "content_brief",
+            industryTag: "*",
+            ruleTitle: "Include warranty details",
+            ruleText: "Always mention warranty length.",
+            badSnippet: null,
+            goodSnippet: "Backed 5-year warranty",
+            embeddingDims: 768,
+            confidenceWeight: 1.25,
+            winCount: 2,
+            lossCount: 0,
+            approvalStatus: "pending_lead_review",
+            approvedBy: null,
+            lastReinforcedAt: "2026-12-09 03:00:00",
+            createdAt: "2026-12-09 03:00:00",
+          },
+        ],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      ModeratedRuleDataSchema.safeParse({
+        id: "rule-1",
+        approvalStatus: "active",
+        approvedBy: "lead-1",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      AgentAnalyticsDataSchema.safeParse({
+        episodes: {
+          total: 12,
+          approved: 9,
+          edited: 2,
+          rejected: 1,
+          approvalRatePct: 75.0,
+          avgCriticScore: 95.5,
+          avgRewardScore: 4.2,
+        },
+        rules: {
+          active: 6,
+          pendingLeadReview: 1,
+          archived: 0,
+          totalWins: 8,
+          totalLosses: 1,
+        },
+        calibratedWeights: [
+          {
+            industryTag: "automotive",
+            weightRefDomains: 0.41,
+            weightDomainRank: 0.27,
+            weightExactTitle: 0.16,
+            weightHomepage: 0.16,
+            weightContentLength: 0.22,
+            weightEntityCoverage: 0.28,
+            weightSchemaPresence: 0.14,
+            spearmanRho: 0.78,
+            sampleSize: 30,
+            calibratedAt: "2026-12-09 02:00:00",
+          },
+        ],
       }).success,
     ).toBe(true);
   });

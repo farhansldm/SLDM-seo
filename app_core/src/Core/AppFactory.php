@@ -9,8 +9,20 @@ use App\Auth\JwtService;
 use App\Auth\RateLimiter;
 use App\Auth\RbacMiddleware;
 use App\Auth\SessionService;
+use App\Controllers\AgentController;
 use App\Controllers\AuditController;
 use App\Controllers\ProjectController;
+use App\Controllers\TelemetryController;
+use App\Crawler\DomAnalyzer;
+use App\Crawler\SafeHttpClient;
+use App\LearningAgent\EmbeddingClient;
+use App\LearningAgent\PreFlightCritic;
+use App\LearningAgent\RuleRetriever;
+use App\LearningAgent\SeoAgent;
+use App\Telemetry\DataForSeoClient;
+use App\Telemetry\KdCalculator;
+use App\Telemetry\PsiClient;
+use App\Telemetry\SerpGapAnalyzer;
 use PDO;
 
 final class AppFactory
@@ -52,6 +64,56 @@ final class AppFactory
             : null;
         $audits = new AuditController($pdo, $exportsRoot);
 
+        $telemetryCfg = is_array($config['telemetry'] ?? null) ? $config['telemetry'] : [];
+        $transports = is_array($config['telemetry_transports'] ?? null) ? $config['telemetry_transports'] : [];
+        $kdCalc = new KdCalculator();
+        $dataForSeo = new DataForSeoClient(
+            $pdo,
+            (string) ($telemetryCfg['dataforseo_login'] ?? ''),
+            (string) ($telemetryCfg['dataforseo_password'] ?? ''),
+            DataForSeoClient::DEFAULT_BASE_URL,
+            $kdCalc,
+            is_callable($transports['dataforseo'] ?? null) ? $transports['dataforseo'] : null,
+            $logger
+        );
+        $safeHttp = new SafeHttpClient(
+            is_callable($transports['dns'] ?? null) ? $transports['dns'] : null,
+            is_callable($transports['http'] ?? null) ? $transports['http'] : null
+        );
+        $psiClient = new PsiClient(
+            (string) ($telemetryCfg['google_psi_key'] ?? ''),
+            $safeHttp,
+            is_callable($transports['psi'] ?? null) ? $transports['psi'] : null
+        );
+        $gapAnalyzer = new SerpGapAnalyzer($safeHttp, new DomAnalyzer(), $dataForSeo);
+        $telemetry = new TelemetryController($pdo, $dataForSeo, $psiClient, $gapAnalyzer);
+
+        // Phase 5 Self-Learning SEO Agent (RuleRetriever + PreFlightCritic + SeoAgent)
+        $llmCfg = is_array($config['llm'] ?? null) ? $config['llm'] : [];
+        $agentTransports = is_array($config['agent_transports'] ?? null) ? $config['agent_transports'] : [];
+        $embeddings = new EmbeddingClient(
+            (string) ($llmCfg['provider'] ?? 'gemini'),
+            (string) ($llmCfg['api_key'] ?? ''),
+            (string) ($llmCfg['embedding_model'] ?? 'text-embedding-004'),
+            (int) ($llmCfg['timeout_seconds'] ?? 20),
+            is_callable($agentTransports['embedding'] ?? null) ? $agentTransports['embedding'] : null,
+            $logger
+        );
+        $retriever = new RuleRetriever($pdo, $embeddings);
+        $critic = new PreFlightCritic(new DomAnalyzer());
+        $seoAgent = new SeoAgent(
+            $pdo,
+            $retriever,
+            $critic,
+            (string) ($llmCfg['provider'] ?? 'gemini'),
+            (string) ($llmCfg['api_key'] ?? ''),
+            (string) ($llmCfg['model'] ?? 'gemini-4-hydrogen'),
+            (int) ($llmCfg['timeout_seconds'] ?? 30),
+            is_callable($agentTransports['llm'] ?? null) ? $agentTransports['llm'] : null,
+            $logger
+        );
+        $agentController = new AgentController($pdo, $seoAgent);
+
         // Health
         $router->get('/health', static function () use ($pdo): Response {
             $pdo->query('SELECT 1');
@@ -90,6 +152,22 @@ final class AppFactory
         $router->post('/audits/{auditRunId}/export', [$audits, 'createExport'], $auditRoles);
         $router->get('/audits/{auditRunId}/export', [$audits, 'streamAuditExport'], $auditRoles);
         $router->get('/exports/{exportId}', [$audits, 'downloadExport'], $auditRoles);
+
+        // Phase 4 Telemetry, Keyword Research, SERP Gap, PSI & GSC Sync
+        $router->post('/keywords/research', [$telemetry, 'researchKeywords'], $authOnly);
+        $router->post('/keywords/ideas', [$telemetry, 'keywordIdeas'], $authOnly);
+        $router->post('/serp/gap-analysis', [$telemetry, 'gapAnalysis'], $authOnly);
+        $router->post('/psi/analyze', [$telemetry, 'psiAnalyze'], $auditRoles);
+        $router->post('/projects/{projectId}/gsc-sync', [$telemetry, 'queueGscSync'], $auditRoles);
+        $router->get('/projects/{projectId}/gsc-snapshots', [$telemetry, 'listGscSnapshots'], $auditRoles);
+
+        // Phase 5 Closed-Loop Self-Learning Agent, Feedback & Rule Moderation
+        $router->post('/agent/generate', [$agentController, 'generate'], $authOnly);
+        $router->get('/agent/episodes', [$agentController, 'listEpisodes'], $authOnly);
+        $router->post('/agent/episodes/{episodeId}/feedback', [$agentController, 'submitFeedback'], $authOnly);
+        $router->get('/agent/rules', [$agentController, 'listRules'], $authOnly);
+        $router->patch('/agent/rules/{ruleId}', [$agentController, 'moderateRule'], $leadOrAdmin);
+        $router->get('/agent/analytics', [$agentController, 'analytics'], $authOnly);
 
         return $router;
     }
