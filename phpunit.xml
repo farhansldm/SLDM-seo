@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="tests/php/bootstrap.php"
+         colors="true"
+         failOnWarning="true"
+         failOnRisky="true">
+    <testsuites>
+        <testsuite name="SLDM Phase 2 Auth &amp; Tenant Isolation">
+            <directory>tests/php</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

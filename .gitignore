@@ -1,23 +1,37 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+app_core/vendor/
+
+# Secrets & Local Config
 .env
 .env.*
 !.env.example
 !.env.production.example
-node_modules/
+app_core/config/env.php
+
+# Runtime Storage & Legacy Output
+output/
+storage/exports/*
+!storage/exports/.gitkeep
+storage/logs/*
+!storage/logs/.gitkeep
+
+# Compiled Vite Build Assets in public_html (keep PHP/htaccess tracked)
+public_html/assets/
+public_html/index.html
+
+# Build Artifacts, Reports & IDE Files
 dist/
 build/
 coverage/
 .vite/
 .output/
-supabase/.temp/
 *.log
-storage/reports/
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
-securitycheck.md
-backend-recovery-and-seo-product-roadmap.md
-features-use-cases-10-day-timeline.md
-frontend-ui-ux-redesign-plan.md
 SLDM_SEO_Platform_Testing_Report.xlsx
 SLDM_SEO_Platform_Testing_Summary.docx
+SLDM_SEO_Team_User_Guide.pdf
