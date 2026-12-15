@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, Download, FileSpreadsheet, FileText, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
-import { Alert, Badge, Button, ContextSummary, EmptyState, ErrorState, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Toolbar, VirtualizedDataTable, useToast } from "../../components/ui/index.js";
+import { Alert, Badge, Button, ContextSummary, EmptyState, ErrorState, Input, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Toolbar, VirtualizedDataTable, useToast } from "../../components/ui/index.js";
+import { analyzePageSpeedInsights } from "../keywords/telemetryApi.ts";
 import { countLabel, formatDateTime } from "../../lib/formatDate.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { AuditSyncDrawer } from "./AuditSyncDrawer.tsx";
@@ -55,6 +56,8 @@ export function TechnicalAuditPage() {
   const [progress, setProgress] = useState("");
   const [jobState, setJobState] = useState(/** @type {any} */ (null));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [psiUrl, setPsiUrl] = useState("");
+  const [psiReport, setPsiReport] = useState(/** @type {any} */ (null));
 
   /** @param {string} next */
   function setSeverity(next) {
@@ -253,6 +256,24 @@ export function TechnicalAuditPage() {
   return (
     <main className="page-shell audit-page">
       <PageHeader description="Queue SSRF-hardened crawls, inspect rendered pixel widths & schema, and export private audit reports." eyebrow="Technical health" title="Site audits" />
+
+      <Panel description="Lab scores from PageSpeed Insights for one URL on the active project." title="PageSpeed check">
+        <form className="ui-form-stack" onSubmit={(event) => {
+          event.preventDefault();
+          action(async () => {
+            if (!websiteId) throw new Error("Select a project from the workspace header first");
+            const report = await analyzePageSpeedInsights({ url: psiUrl, strategies: ["mobile"] });
+            setPsiReport(report);
+            notify("PageSpeed report ready", "success");
+          });
+        }}>
+          <Input label="Page URL" onChange={(/** @type {any} */ e) => setPsiUrl(e.target.value)} placeholder="https://example.com/" required type="url" value={psiUrl} />
+          <Button disabled={isLoading || !websiteId} type="submit">Run PageSpeed</Button>
+        </form>
+        {psiReport?.strategies?.mobile ? (
+          <p>Mobile performance {psiReport.strategies.mobile.lighthouse.performanceScore ?? "—"} · SEO {psiReport.strategies.mobile.lighthouse.seoScore ?? "—"}</p>
+        ) : null}
+      </Panel>
 
       <Toolbar label="Audit controls">
         <ContextSummary label="Active website" value={selectedWebsite?.domain ?? "Select a project from the header"} />

@@ -11,8 +11,10 @@ use App\Auth\RbacMiddleware;
 use App\Auth\SessionService;
 use App\Controllers\AgentController;
 use App\Controllers\AuditController;
+use App\Controllers\DeliveryController;
 use App\Controllers\ProjectController;
 use App\Controllers\TelemetryController;
+use App\Core\Crypto;
 use App\Crawler\DomAnalyzer;
 use App\Crawler\SafeHttpClient;
 use App\LearningAgent\EmbeddingClient;
@@ -114,6 +116,9 @@ final class AppFactory
         );
         $agentController = new AgentController($pdo, $seoAgent);
 
+        $masterKey = trim((string) ($appCfg['master_key'] ?? ''));
+        $delivery = new DeliveryController($pdo, $masterKey !== '' ? new Crypto($masterKey) : null);
+
         // Health
         $router->get('/health', static function () use ($pdo, $config): Response {
             $check = HealthService::check($pdo, $config);
@@ -166,6 +171,49 @@ final class AppFactory
         $router->get('/agent/rules', [$agentController, 'listRules'], $authOnly);
         $router->patch('/agent/rules/{ruleId}', [$agentController, 'moderateRule'], $leadOrAdmin);
         $router->get('/agent/analytics', [$agentController, 'analytics'], $authOnly);
+
+        // Agency delivery: tracked keywords, performance, tasks, reports, and legacy research drafts
+        $router->get('/websites/{projectId}/keywords', [$delivery, 'keywordDashboard'], $authOnly);
+        $router->post('/websites/{projectId}/keywords', [$delivery, 'createKeyword'], $authOnly);
+        $router->patch('/keywords/{keywordId}', [$delivery, 'updateKeyword'], $authOnly);
+        $router->delete('/keywords/{keywordId}', [$delivery, 'deleteKeyword'], $authOnly);
+        $router->post('/websites/{projectId}/keyword-groups', [$delivery, 'createGroup'], $authOnly);
+        $router->post('/websites/{projectId}/keywords/import', [$delivery, 'importKeywords'], $authOnly);
+        $router->post('/websites/{projectId}/keywords/import-rankings', [$delivery, 'importRankings'], $authOnly);
+        $router->post('/websites/{projectId}/keywords/generate-rankings', [$delivery, 'sampleRankings'], $authOnly);
+        $router->get('/websites/{projectId}/keywords/export', [$delivery, 'exportKeywords'], $authOnly);
+        $router->get('/websites/{projectId}/seo-dashboard', [$delivery, 'seoDashboard'], $authOnly);
+        $router->get('/websites/{projectId}/seo-dashboard/summary', [$delivery, 'seoDashboard'], $authOnly);
+        $router->post('/websites/{projectId}/metrics/import', [$delivery, 'importMetrics'], $auditRoles);
+        $router->post('/websites/{projectId}/backlinks/import', [$delivery, 'importBacklinks'], $auditRoles);
+        $router->post('/websites/{projectId}/competitors', [$delivery, 'createCompetitor'], $auditRoles);
+        $router->post('/competitors/{competitorId}/keywords/import', [$delivery, 'importCompetitorKeywords'], $auditRoles);
+        $router->get('/tasks/my', [$delivery, 'myTasks'], $authOnly);
+        $router->get('/tasks/workload', [$delivery, 'workload'], $leadOrAdmin);
+        $router->get('/tasks', [$delivery, 'listTasks'], $authOnly);
+        $router->post('/tasks', [$delivery, 'createTask'], $leadOrAdmin);
+        $router->get('/tasks/{taskId}', [$delivery, 'showTask'], $authOnly);
+        $router->patch('/tasks/{taskId}', [$delivery, 'updateTask'], $leadOrAdmin);
+        $router->delete('/tasks/{taskId}', [$delivery, 'deleteTask'], $leadOrAdmin);
+        $router->post('/tasks/{taskId}/comments', [$delivery, 'addComment'], $authOnly);
+        $router->post('/tasks/{taskId}/attachments', [$delivery, 'addAttachment'], $authOnly);
+        $router->get('/notifications', [$delivery, 'notifications'], $authOnly);
+        $router->patch('/notifications/{notificationId}/read', [$delivery, 'readNotification'], $authOnly);
+        $router->get('/alerts', [$delivery, 'alerts'], $leadOrAdmin);
+        $router->patch('/alerts/{alertId}/resolve', [$delivery, 'resolveAlert'], $leadOrAdmin);
+        $router->get('/reports', [$delivery, 'listReports'], $leadOrAdmin);
+        $router->post('/reports', [$delivery, 'createReport'], $leadOrAdmin);
+        $router->get('/reports/{reportId}', [$delivery, 'showReport'], $leadOrAdmin);
+        $router->post('/reports/{reportId}/pdf', [$delivery, 'generateReportPdf'], $leadOrAdmin);
+        $router->patch('/reports/{reportId}/approve', [$delivery, 'approveReport'], $leadOrAdmin);
+        $router->get('/reports/{reportId}/download', [$delivery, 'downloadReportPdf'], $leadOrAdmin);
+        $router->get('/ai/workflows', [$delivery, 'aiWorkflows'], $authOnly);
+        $router->get('/ai/history', [$delivery, 'aiHistory'], $authOnly);
+        $router->post('/ai/generate', [$delivery, 'aiGenerate'], $authOnly);
+        $router->patch('/ai/history/{requestId}/review', [$delivery, 'aiReview'], $authOnly);
+        $router->post('/projects/{projectId}/share-token', [$delivery, 'rotateShareToken'], $leadOrAdmin);
+        $router->delete('/projects/{projectId}/share-token', [$delivery, 'revokeShareToken'], $leadOrAdmin);
+        $router->post('/projects/{projectId}/gsc-connect', [$delivery, 'connectGsc'], $leadOrAdmin);
 
         return $router;
     }

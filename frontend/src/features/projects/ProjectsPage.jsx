@@ -24,7 +24,7 @@ import { countryDefaultLocale } from "../../shared/seoDisplay.js";
 import { fetchWorkspaceTeam, inviteWorkspaceMember, updateWorkspaceMemberRole } from "../auth/authApi.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
-import { createProject, deleteProject, updateProject } from "./projectApi.ts";
+import { connectProjectGsc, createProject, deleteProject, revokeProjectShareToken, rotateProjectShareToken, updateProject } from "./projectApi.ts";
 
 const emptyProject = {
   domain: "",
@@ -59,6 +59,8 @@ export function ProjectsPage() {
   const [editingId, setEditingId] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(/** @type {any} */ (null));
+  const [shareLink, setShareLink] = useState(/** @type {any} */ (null));
+  const [gscForm, setGscForm] = useState({ propertyUri: "", refreshToken: "" });
   const [team, setTeam] = useState(/** @type {any[]} */ ([]));
   const [teamStatus, setTeamStatus] = useState("idle");
   const [invite, setInvite] = useState(emptyInvite);
@@ -163,6 +165,56 @@ export function ProjectsPage() {
       notify("Project deleted", "success");
     } catch (reqErr) {
       setError(reqErr instanceof Error ? reqErr.message : "Could not delete project.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function rotateShare() {
+    if (!workspace.projectId) return;
+    setError("");
+    setIsSaving(true);
+    try {
+      const data = await rotateProjectShareToken(workspace.projectId);
+      setShareLink(data);
+      notify("Share link rotated", "success");
+    } catch (reqErr) {
+      setError(reqErr instanceof Error ? reqErr.message : "Could not rotate the share link.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function revokeShare() {
+    if (!workspace.projectId) return;
+    setError("");
+    setIsSaving(true);
+    try {
+      await revokeProjectShareToken(workspace.projectId);
+      setShareLink(null);
+      notify("Share link revoked", "success");
+    } catch (reqErr) {
+      setError(reqErr instanceof Error ? reqErr.message : "Could not revoke the share link.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  /** @param {import("react").FormEvent<HTMLFormElement>} event */
+  async function submitGsc(event) {
+    event.preventDefault();
+    if (!workspace.projectId) return;
+    setError("");
+    setIsSaving(true);
+    try {
+      await connectProjectGsc(workspace.projectId, {
+        propertyUri: gscForm.propertyUri,
+        refreshToken: gscForm.refreshToken || undefined,
+      });
+      setGscForm({ ...gscForm, refreshToken: "" });
+      notify("Search Console property saved", "success");
+    } catch (reqErr) {
+      setError(reqErr instanceof Error ? reqErr.message : "Could not save Search Console credentials.");
     } finally {
       setIsSaving(false);
     }
@@ -285,6 +337,26 @@ export function ProjectsPage() {
             />
           )}
         </Panel>
+      ) : null}
+
+      {tab === "projects" && canEditProjects && workspace.selectedProject ? (
+        <div className="client-overview-grid">
+          <Panel description="A public read-only audit link. Rotating it invalidates the previous URL." title="Client share link">
+            <p className="muted">{workspace.selectedProject.domain}</p>
+            {shareLink?.sharePath ? <code>{shareLink.sharePath}</code> : null}
+            <div className="ui-inline-actions">
+              <Button disabled={isSaving} onClick={rotateShare}>Rotate share link</Button>
+              <Button disabled={isSaving} onClick={revokeShare} variant="ghost">Revoke</Button>
+            </div>
+          </Panel>
+          <Panel description="Paste a Search Console property and refresh token. Tokens are encrypted at rest." title="Search Console">
+            <form className="ui-form-stack" onSubmit={submitGsc}>
+              <Input label="Property URI" onChange={(/** @type {any} */ e) => setGscForm({ ...gscForm, propertyUri: e.target.value })} placeholder="sc-domain:example.com" required value={gscForm.propertyUri} />
+              <Input label="Refresh token" onChange={(/** @type {any} */ e) => setGscForm({ ...gscForm, refreshToken: e.target.value })} type="password" value={gscForm.refreshToken} />
+              <Button disabled={isSaving} type="submit">Save connection</Button>
+            </form>
+          </Panel>
+        </div>
       ) : null}
 
       {tab === "team" && canViewTeam ? (

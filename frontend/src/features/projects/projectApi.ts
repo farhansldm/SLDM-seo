@@ -35,6 +35,24 @@ export function updateProject(projectId: string, input: UpdateProjectInput) {
   });
 }
 
+export function rotateProjectShareToken(projectId: string) {
+  return apiRequest<{ shareToken: string; sharePath: string; expiresAt: string | null }>(
+    `/projects/${encodeURIComponent(projectId)}/share-token`,
+    { method: "POST" },
+  );
+}
+
+export function revokeProjectShareToken(projectId: string) {
+  return apiRequest(`/projects/${encodeURIComponent(projectId)}/share-token`, { method: "DELETE" });
+}
+
+export function connectProjectGsc(projectId: string, input: { propertyUri: string; refreshToken?: string }) {
+  return apiRequest<{ gscPropertyUri: string; credentialsStored: boolean }>(
+    `/projects/${encodeURIComponent(projectId)}/gsc-connect`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
 export function deleteProject(projectId: string) {
   return apiRequest(`/projects/${encodeURIComponent(projectId)}`, {
     method: "DELETE",
