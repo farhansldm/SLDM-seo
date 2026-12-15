@@ -422,23 +422,20 @@ final class TelemetryAndKdTest extends TestCase
      */
     private function generateEphemeralRsaKeypair(): array
     {
+        $tmpConf = tempnam(sys_get_temp_dir(), 'ossl_');
+        $this->assertIsString($tmpConf);
+        file_put_contents($tmpConf, "[req]\ndistinguished_name=dn\n[dn]\n");
         $cfg = [
             'private_key_bits' => 2048,
             'private_key_type' => OPENSSL_KEYTYPE_RSA,
+            'config' => $tmpConf,
         ];
-        $res = @openssl_pkey_new($cfg);
-        if ($res === false) {
-            // Windows environments without global OPENSSL_CONF need a minimal temporary config file
-            $tmpConf = tempnam(sys_get_temp_dir(), 'ossl_');
-            if (is_string($tmpConf)) {
-                file_put_contents($tmpConf, "[req]\ndistinguished_name=dn\n[dn]\n");
-                $res = openssl_pkey_new($cfg + ['config' => $tmpConf]);
-                @unlink($tmpConf);
-            }
-        }
+        $res = openssl_pkey_new($cfg);
         $this->assertNotFalse($res, 'OpenSSL must generate an RSA keypair for RS256 test.');
         $priv = '';
-        openssl_pkey_export($res, $priv);
+        $exported = openssl_pkey_export($res, $priv, null, $cfg);
+        @unlink($tmpConf);
+        $this->assertTrue($exported && $priv !== '', 'OpenSSL must export the RSA private key.');
         $details = openssl_pkey_get_details($res);
         $this->assertIsArray($details);
         return [$priv, (string) $details['key']];

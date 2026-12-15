@@ -6,7 +6,8 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { Alert, Badge, Button, ContextSummary, Dialog, EmptyState, ErrorState, Input, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, VirtualizedDataTable, useToast } from "../../components/ui/index.js";
 import { formatDate } from "../../lib/formatDate.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
-import { createKeyword, createKeywordGroup, deleteKeyword, exportKeywords, fetchKeywordDashboard, generateRankings, importKeywordRankings, importKeywords, researchKeywords, updateKeyword } from "./keywordApi.js";
+import { analyzeSerpGap, fetchTelemetryKeywordIdeas, researchTelemetryKeywords } from "./telemetryApi.ts";
+import { createKeyword, createKeywordGroup, deleteKeyword, exportKeywords, fetchKeywordDashboard, generateRankings, importKeywordRankings, importKeywords, updateKeyword } from "./keywordApi.js";
 
 const initialFilters = { q: "", intent: "", device: "", location: "", movement: "" };
 const initialKeyword = { keyword: "", searchVolume: "", difficulty: "", cpc: "", intent: "commercial", device: "desktop", location: "", language: "en", source: "manual" };
@@ -16,6 +17,58 @@ function websiteLocation(website) {
   if (website?.primaryCountry) return website.primaryCountry;
   const locations = Array.isArray(website?.targetLocations) ? website.targetLocations : [];
   return locations.find(Boolean) ?? "";
+}
+
+const MARKET_LOCATION_CODES = new Map([
+  ["australia", 2036],
+  ["au", 2036],
+  ["united states", 2840],
+  ["usa", 2840],
+  ["us", 2840],
+  ["united kingdom", 2826],
+  ["uk", 2826],
+  ["great britain", 2826],
+  ["canada", 2124],
+  ["new zealand", 2554],
+  ["india", 2356],
+  ["ireland", 2372],
+  ["singapore", 2702],
+  ["south africa", 2710],
+]);
+
+/** @param {string} market */
+function marketLocationCode(market) {
+  return MARKET_LOCATION_CODES.get(String(market ?? "").trim().toLowerCase()) ?? 2036;
+}
+
+/** @param {any} website */
+function websiteLanguageCode(website) {
+  const raw = String(website?.preferredLocale ?? "en").trim().toLowerCase();
+  if (/^[a-z]{2}(?:-[a-z]{2})?$/.test(raw)) return raw;
+  const short = raw.slice(0, 2);
+  return /^[a-z]{2}$/.test(short) ? short : "en";
+}
+
+/**
+ * @param {any} item
+ * @param {string} market
+ * @param {string} language
+ */
+function mapTelemetryIdea(item, market, language) {
+  return {
+    keyword: item.keyword,
+    group: item.intent,
+    searchVolume: item.searchVolume,
+    difficulty: item.kdScore,
+    cpc: item.cpc,
+    intent: item.intent,
+    device: "desktop",
+    location: market,
+    language,
+    source: item.sourceProvider ?? "dataforseo",
+    kdBreakdown: item.kdBreakdown ?? null,
+    cacheHit: Boolean(item.cacheHit),
+  };
 }
 const workspaceTabs = [
   { value: "tracked", label: "Tracked keywords" },
@@ -117,6 +170,8 @@ export function KeywordPage() {
   const [rankingCsv, setRankingCsv] = useState("");
   const [seed, setSeed] = useState("");
   const [ideas, setIdeas] = useState(/** @type {any[]} */ ([]));
+  const [seedMetrics, setSeedMetrics] = useState(/** @type {any[] | null} */ (null));
+  const [gapReport, setGapReport] = useState(/** @type {any} */ (null));
   const [dashboard, setDashboard] = useState(/** @type {any} */ (null));
   const [selectedKeywordId, setSelectedKeywordId] = useState("");
   const [range, setRange] = useState("30");
@@ -516,22 +571,60 @@ export function KeywordPage() {
       ) : null}
 
       {activeTab === "research" ? (
-        <Panel description="Site-aware keyword suggestions derived from your crawled pages, topics, and selected market." title="Keyword research">
+        <Panel description="DataForSEO keyword ideas, live difficulty, and a SERP gap read for the selected market." title="Keyword research">
           <form
             className="keyword-research-form"
             onSubmit={(event) => {
               event.preventDefault();
               run(async () => {
-                const response = await researchKeywords({ seed, location: market, websiteId });
-                setIdeas(response.ideas ?? []);
-                notify(`${response.ideas?.length ?? 0} ideas generated`, "success");
+                const locationCode = marketLocationCode(market);
+                const languageCode = websiteLanguageCode(selectedWebsite);
+                const response = await fetchTelemetryKeywordIdeas({ seed: seed.trim(), locationCode, languageCode, limit: 30 });
+                const nextIdeas = (response.ideas ?? []).map((/** @type {any} */ item) => mapTelemetryIdea(item, market, languageCode));
+                setIdeas(nextIdeas);
+                setGapReport(null);
+                notify(`${nextIdeas.length} ideas generated`, "success");
               });
             }}
           >
             <Input label="Seed term" onChange={(/** @type {any} */ event) => setSeed(event.target.value)} placeholder="e.g. dental clinic SEO" required value={seed} />
             <Input label="Market" readOnly value={market || "Set the website country to choose a market"} />
             <Button disabled={!seed.trim() || isLoading} icon={Search} type="submit">Generate keyword ideas</Button>
+            <Button
+              disabled={!seed.trim() || isLoading}
+              onClick={() => run(async () => {
+                const locationCode = marketLocationCode(market);
+                const languageCode = websiteLanguageCode(selectedWebsite);
+                const response = await researchTelemetryKeywords({
+                  keywords: [seed.trim()],
+                  locationCode,
+                  languageCode,
+                  includeLiveSerp: true,
+                });
+                setSeedMetrics(response.keywords ?? []);
+                notify(`${response.keywords?.length ?? 0} keyword${response.keywords?.length === 1 ? "" : "s"} scored · ${response.cacheHits ?? 0} cache hits`, "success");
+              })}
+              type="button"
+              variant="secondary"
+            >Score seed keyword</Button>
           </form>
+          {seedMetrics?.length ? (
+            <div className="keyword-idea-grid">
+              {seedMetrics.map((/** @type {any} */ metric) => (
+                <article key={metric.keyword}>
+                  <div>
+                    <strong>{metric.keyword}</strong>
+                    <small>
+                      vol {metric.searchVolume} · KD {metric.kdScore} · CPC {metric.cpc}
+                      {metric.kdBreakdown ? ` · title match ${Math.round(metric.kdBreakdown.exactTitleMatchRatio * 100)}%` : ""}
+                      {metric.cacheHit ? " · cached" : ""}
+                    </small>
+                  </div>
+                  <Badge tone="info">{metric.intent}</Badge>
+                </article>
+              ))}
+            </div>
+          ) : null}
           <div className="keyword-idea-grid">
             {ideas.length ? ideas.map((idea) => {
               const isTracked = Boolean(idea.alreadyTracked || trackedKeywordsSet.has(String(idea.keyword ?? "").trim().toLowerCase()));
@@ -540,20 +633,41 @@ export function KeywordPage() {
                   <div>
                     <strong>{idea.keyword}</strong>
                     <small>
-                      {idea.group} · est. vol {idea.searchVolume} · est. diff {idea.difficulty} · opp {idea.opportunityScore}
-                      {idea.recommendedTarget ? ` · target ${idea.recommendedTarget}` : ""}
+                      {idea.intent} · vol {idea.searchVolume} · KD {idea.difficulty} · CPC {idea.cpc ?? "—"}
+                      {idea.kdBreakdown ? ` · homepage ${Math.round(idea.kdBreakdown.homepageDominanceRatio * 100)}%` : ""}
                     </small>
                   </div>
-                  <Badge tone={idea.coverage === "existing_page" ? "success" : "info"}>
-                    {idea.coverage === "existing_page" ? `${idea.intent} · Existing page` : idea.intent}
-                  </Badge>
+                  <Badge tone="info">{idea.intent}</Badge>
                   <Button disabled={!websiteId || isLoading || isTracked} onClick={() => trackIdea(idea)} size="sm">
                     {isTracked ? "Tracked" : "Track"}
                   </Button>
+                  <Button
+                    disabled={isLoading}
+                    onClick={() => run(async () => {
+                      const response = await analyzeSerpGap({
+                        keyword: idea.keyword,
+                        locationCode: marketLocationCode(market),
+                        languageCode: websiteLanguageCode(selectedWebsite),
+                        targetUrl: selectedWebsite?.domain ? `https://${String(selectedWebsite.domain).replace(/^https?:\/\//, "")}` : undefined,
+                      });
+                      setGapReport(response);
+                      notify(`SERP gap ready for "${idea.keyword}"`, "success");
+                    })}
+                    size="sm"
+                    variant="secondary"
+                  >SERP gap</Button>
                 </article>
               );
             }) : <EmptyState description="Enter a seed term to generate research ideas for this market." icon={Search} title="No research ideas yet" />}
           </div>
+          {gapReport ? (
+            <div className="keyword-chart-meta">
+              <StatusIndicator label={gapReport.dominantPageFormat || gapReport.dominant_page_format} status="info" />
+              <span>Words p25 {gapReport.wordCountBenchmarks?.p25} · median {gapReport.wordCountBenchmarks?.median} · p75 {gapReport.wordCountBenchmarks?.p75}</span>
+              <span>Missing schema {(gapReport.missingSchemaTypes ?? gapReport.missing_schema_types ?? []).join(", ") || "none"}</span>
+              <span>Must cover {(gapReport.mustCoverEntities ?? gapReport.must_cover_entities ?? []).map((/** @type {any} */ entity) => entity.term).slice(0, 8).join(", ") || "none"}</span>
+            </div>
+          ) : null}
         </Panel>
       ) : null}
 

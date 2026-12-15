@@ -28,6 +28,7 @@ coverage/
 .vite/
 .output/
 *.log
+.phpunit.result.cache
 .DS_Store
 Thumbs.db
 .vscode/
@@ -35,3 +36,8 @@ Thumbs.db
 SLDM_SEO_Platform_Testing_Report.xlsx
 SLDM_SEO_Platform_Testing_Summary.docx
 SLDM_SEO_Team_User_Guide.pdf
+AI_HANDOVER.md
+SS_TIER_MASTER_SPEC.md
+TESTING_INSTRUCTIONS.md
+PROJECT_PROGRESS_MASTER.md
+SLDM_SEO_Platform_Testing_Report

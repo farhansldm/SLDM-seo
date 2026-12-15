@@ -87,6 +87,30 @@ export function AiWorkspacePage() {
   }
 
   useEffect(() => {
+    if (!websiteId) return undefined;
+    let active = true;
+    const timeout = window.setTimeout(async () => {
+      setIsLoading(true);
+      setError("");
+      try {
+        const [epRes, ruleRes] = await Promise.all([
+          fetchAgentEpisodes({ projectId: websiteId, limit: 25 }).catch(() => ({ episodes: [] })),
+          fetchLearnedRules().catch(() => ({ rules: [] })),
+        ]);
+        if (!active) return;
+        setEpisodes(epRes.episodes ?? []);
+        setLearnedRules(ruleRes.rules ?? []);
+      } catch (requestError) {
+        if (active) setError(requestError instanceof Error ? requestError.message : "Failed to load AI workspace");
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    }, 0);
+    return () => { active = false; window.clearTimeout(timeout); };
+  }, [websiteId]);
+
+  useEffect(() => {
+    if (studioTab !== "legacy") return undefined;
     let active = true;
     const timeout = window.setTimeout(async () => {
       setIsLoading(true);
@@ -101,24 +125,14 @@ export function AiWorkspacePage() {
         setWorkflows(workflowResponse.workflows);
         setHistory(historyResponse.requests);
         setSelected(historyResponse.requests[0] ?? null);
-        if (websiteId) {
-          const [epRes, ruleRes] = await Promise.all([
-            fetchAgentEpisodes({ projectId: websiteId, limit: 25 }).catch(() => ({ episodes: [] })),
-            fetchLearnedRules().catch(() => ({ rules: [] })),
-          ]);
-          if (active) {
-            setEpisodes(epRes.episodes ?? []);
-            setLearnedRules(ruleRes.rules ?? []);
-          }
-        }
       } catch (requestError) {
-        if (active) setError(requestError instanceof Error ? requestError.message : "Failed to load AI workspace");
+        if (active) setError(requestError instanceof Error ? requestError.message : "Failed to load research drafts");
       } finally {
         if (active) setIsLoading(false);
       }
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [clientId, websiteId]);
+  }, [studioTab, clientId]);
 
   /** @type {any[]} */
   const visibleHistory = useMemo(() => {
@@ -170,7 +184,7 @@ export function AiWorkspacePage() {
           <option value="rejected">Rejected</option>
           <option value="failed">Failed</option>
         </Select>
-        <Button disabled={isLoading} icon={RefreshCw} onClick={() => run(async () => { await Promise.all([load(), refreshAgentWorkspace()]); })} variant="secondary">Refresh</Button>
+        <Button disabled={isLoading} icon={RefreshCw} onClick={() => run(async () => { await Promise.all([studioTab === "legacy" ? load() : Promise.resolve(), refreshAgentWorkspace()]); })} variant="secondary">Refresh</Button>
       </Toolbar>
 
       <Tabs

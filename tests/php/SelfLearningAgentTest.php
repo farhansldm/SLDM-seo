@@ -45,15 +45,20 @@ final class SelfLearningAgentTest extends TestCase
         $this->createSchema($this->pdo);
         $this->seedData();
 
-        $this->embeddingTransport = static function (string $text): array {
+        $this->embeddingTransport = static function (string $provider, string $url, array $headers, array $payload): array {
+            $text = (string) ($payload['content']['parts'][0]['text'] ?? $payload['input'] ?? '');
             $lower = strtolower($text);
             if (str_contains($lower, 'ceramic') || str_contains($lower, 'coating')) {
-                return [0.95, 0.20, 0.10, 0.05];
+                $vector = [0.95, 0.20, 0.10, 0.05];
+            } elseif (str_contains($lower, 'schema') || str_contains($lower, 'json-ld')) {
+                $vector = [0.10, 0.95, 0.10, 0.05];
+            } else {
+                $vector = [0.25, 0.25, 0.85, 0.15];
             }
-            if (str_contains($lower, 'schema') || str_contains($lower, 'json-ld')) {
-                return [0.10, 0.95, 0.10, 0.05];
+            if ($provider === 'openai') {
+                return ['data' => [['embedding' => $vector]]];
             }
-            return [0.25, 0.25, 0.85, 0.15];
+            return ['embedding' => ['values' => $vector]];
         };
 
         $this->llmTransport = null;
@@ -112,7 +117,7 @@ final class SelfLearningAgentTest extends TestCase
 
         $goodDraft = [
             'title' => 'Ceramic Coating Parramatta | 9H Paint Protection & Warranty',
-            'metaDescription' => 'Protect your vehicle finish with professional ceramic coating in Parramatta featuring paint correction, hydrophobic protection, and backed graphene warranty.',
+            'metaDescription' => 'Protect your vehicle with professional ceramic coating in Parramatta, including paint correction, hydrophobic protection, and a graphene warranty.',
             'proposedFormat' => 'service_landing_page',
             'h1' => 'Ceramic Coating Parramatta Specialists',
             'outline' => ['Benefits of Paint Correction', 'Hydrophobic Protection Tiers', 'Graphene Warranty Coverage'],
@@ -455,7 +460,14 @@ final class SelfLearningAgentTest extends TestCase
      */
     private function dispatch(string $method, string $path, array $body = [], array $headers = []): Response
     {
-        return $this->router->dispatch(new Request($method, $path, $headers, [], $body, [], '127.0.0.1', 'PHPUnit/11.0'));
+        $query = [];
+        $cleanPath = $path;
+        $question = strpos($path, '?');
+        if ($question !== false) {
+            $cleanPath = substr($path, 0, $question);
+            parse_str(substr($path, $question + 1), $query);
+        }
+        return $this->router->dispatch(new Request($method, $cleanPath, $headers, $query, $body, [], '127.0.0.1', 'PHPUnit/11.0'));
     }
 
     private function loginToken(string $email, string $password): string

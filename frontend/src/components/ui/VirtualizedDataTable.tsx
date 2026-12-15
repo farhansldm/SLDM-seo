@@ -164,6 +164,7 @@ function CoreVirtualTable<TRow extends Record<string, any>>({
   controlledGlobalFilter,
   onGlobalFilterChange,
 }: CoreVirtualTableProps<TRow>) {
+  "use no memo";
   const [localSorting, setLocalSorting] = useState<SortingState>([]);
   const [localFilter, setLocalFilter] = useState("");
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -197,6 +198,8 @@ function CoreVirtualTable<TRow extends Record<string, any>>({
     [columns],
   );
 
+  // TanStack Table returns unstable function identities. "use no memo" opts this component out of React Compiler memoization.
+  // eslint-disable-next-line react-hooks/incompatible-library -- useReactTable is incompatible with automatic memoization
   const table = useReactTable({
     data: rows,
     columns: columnDefs,

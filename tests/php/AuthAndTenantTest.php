@@ -58,9 +58,10 @@ final class AuthAndTenantTest extends TestCase
         $payload = $res->payload();
         $this->assertTrue($payload['ok']);
         $this->assertNull($payload['error']);
-        $this->assertSame('ok', $payload['data']['status']);
         $this->assertSame('ok', $payload['data']['db']);
-        $this->assertSame(2, $payload['data']['phase']);
+        $this->assertSame(6, $payload['data']['phase']);
+        $this->assertSame('degraded', $payload['data']['status']);
+        $this->assertFalse($payload['data']['cron']['healthy']);
     }
 
     public function testLoginIssuesJwtAndStrictHttpOnlyRefreshCookie(): void
