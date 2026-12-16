@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Columns3, List, MessageSquare, Paperclip, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -79,6 +79,7 @@ export function TasksPage() {
   const [scopeToClient, setScopeToClient] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const submitLock = useRef(false);
 
   const viewTabs = [
     ...(canManage ? [{ value: "list", label: "List", icon: List }] : []),
@@ -168,22 +169,27 @@ export function TasksPage() {
   /** @param {import("react").FormEvent<HTMLFormElement>} event */
   async function submitTask(event) {
     event.preventDefault();
-    if (isLoading) return;
-    await run(async () => {
-      if (!clientId) throw new Error("Select a client from the workspace header first");
-      const response = await createTask({
-        ...form,
-        clientId,
-        websiteId: websiteId || null,
-        assignedTo: form.assignedTo || null,
-        deadline: toIsoDeadline(form.deadline),
+    if (isLoading || submitLock.current) return;
+    submitLock.current = true;
+    try {
+      await run(async () => {
+        if (!clientId) throw new Error("Select a client from the workspace header first");
+        const response = await createTask({
+          ...form,
+          clientId,
+          websiteId: websiteId || null,
+          assignedTo: form.assignedTo || null,
+          deadline: toIsoDeadline(form.deadline),
+        });
+        setForm(emptyTask);
+        setCreateOpen(false);
+        notify("Task created", "success");
+        await loadTasks(view === "mine" ? "mine" : "list");
+        if (response.task?.id) await openTask(response.task.id);
       });
-      setForm(emptyTask);
-      setCreateOpen(false);
-      notify("Task created", "success");
-      await loadTasks(view === "mine" ? "mine" : "list");
-      if (response.task?.id) await openTask(response.task.id);
-    });
+    } finally {
+      submitLock.current = false;
+    }
   }
 
   /** @param {string} status */

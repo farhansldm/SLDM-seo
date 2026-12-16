@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { Alert, Badge, Button, ContextSummary, Dialog, EmptyState, ErrorState, Input, KpiCard, PageHeader, Panel, Select, Skeleton, StatusIndicator, Tabs, Textarea, Toolbar, VirtualizedDataTable, useToast } from "../../components/ui/index.js";
-import { formatDate } from "../../lib/formatDate.js";
+import { formatDate, parseTimestamp } from "../../lib/formatDate.js";
 import { useWorkspace } from "../workspace/WorkspaceProvider.jsx";
 import { analyzeSerpGap, fetchTelemetryKeywordIdeas, researchTelemetryKeywords } from "./telemetryApi.ts";
 import { createKeyword, createKeywordGroup, deleteKeyword, exportKeywords, fetchKeywordDashboard, generateRankings, importKeywordRankings, importKeywords, updateKeyword } from "./keywordApi.js";
@@ -56,7 +56,7 @@ function websiteLanguageCode(website) {
  */
 function mapTelemetryIdea(item, market, language) {
   return {
-    keyword: item.keyword,
+    keyword: String(item.keyword ?? "").replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">"),
     group: item.intent,
     searchVolume: item.searchVolume,
     difficulty: item.kdScore,
@@ -83,7 +83,10 @@ const workspaceTabs = [
 function chartRowsFor(keyword, days) {
   const cutoff = days === "all" ? 0 : Date.now() - Number(days) * 86400000;
   return (keyword?.rankings ?? [])
-    .filter((/** @type {any} */ ranking) => ranking.rankPosition != null && (days === "all" || new Date(ranking.recordedAt).getTime() >= cutoff))
+    .filter((/** @type {any} */ ranking) => {
+      const recorded = parseTimestamp(ranking.recordedAt);
+      return ranking.rankPosition != null && recorded && (days === "all" || recorded.getTime() >= cutoff);
+    })
     .map((/** @type {any} */ ranking) => ({
       date: formatDate(ranking.recordedAt),
       position: ranking.rankPosition,
@@ -470,11 +473,12 @@ export function KeywordPage() {
       <section aria-label="Keyword movement summary" className="keyword-summary">
         {isLoading && !dashboard ? Array.from({ length: 6 }, (_, index) => <Skeleton key={index} lines={2} />) : (
           (() => {
+            const tracked = dashboard?.summary?.total ?? dashboard?.summary?.tracked ?? dashboard?.keywords?.length ?? 0;
             const measured = dashboard?.summary?.measured ?? dashboard?.keywords?.filter((/** @type {any} */ k) => k.movement?.latest != null).length ?? 0;
-            const unmeasuredHint = measured === 0 && (dashboard?.summary?.total ?? 0) > 0 ? "Awaiting rank data" : undefined;
+            const unmeasuredHint = measured === 0 && tracked > 0 ? "Awaiting rank data" : undefined;
             return (
               <>
-                <KpiCard label="Tracked" value={dashboard?.summary?.total ?? 0} change={unmeasuredHint} />
+                <KpiCard label="Tracked" value={tracked} change={unmeasuredHint} />
                 <KpiCard changeTone="positive" label="Improved" value={measured > 0 ? (dashboard?.summary?.improved ?? 0) : "—"} change={unmeasuredHint} />
                 <KpiCard changeTone="negative" label="Declined" value={measured > 0 ? (dashboard?.summary?.declined ?? 0) : "—"} change={unmeasuredHint} />
                 <KpiCard label="Top 3" value={measured > 0 ? (dashboard?.summary?.top3 ?? 0) : "—"} />

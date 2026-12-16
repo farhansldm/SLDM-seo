@@ -31,7 +31,8 @@ final class DataForSeoClient
 
     public static function normalizeKeyword(string $keyword): string
     {
-        $clean = strtolower(trim($keyword));
+        $decoded = html_entity_decode($keyword, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $clean = strtolower(trim($decoded));
         return (string) (preg_replace('/\s+/u', ' ', $clean) ?? '');
     }
 

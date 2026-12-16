@@ -277,9 +277,13 @@ final class SeoAgent
 
         return <<<PROMPT
 You are SLDM SEO Expert Agent generating strict JSON for a {$taskType} deliverable.
-Project: {$project['name']} ({$project['domain']}) | Industry: {$project['industry_tag']}
+Public site: {$project['domain']} | Industry: {$project['industry_tag']}
 Primary Keyword: {$primaryKeyword}
 Target URL: {$targetUrl}
+The public brand is the domain only. Do not put the internal project name or client name in title, metaDescription, h1, bodyCopy, or jsonLd.
+metaDescription must be a complete sentence between 430 and 920 pixels of Arial 14px.
+jsonLd must include @context https://schema.org, a type, and a description that is the same sentence as metaDescription.
+Every URL written in the draft must be exactly the Target URL.
 Team Instructions: {$instructions}
 
 VERIFIED GROUND TRUTH SERP & DOM CONTEXT (NEVER contradict or fabricate numbers):

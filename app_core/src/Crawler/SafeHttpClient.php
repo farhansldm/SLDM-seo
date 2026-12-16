@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Crawler;
 
+use App\Core\Tls;
 use RuntimeException;
 
 final class SafeHttpClient
@@ -762,6 +763,7 @@ final class SafeHttpClient
             ],
         ];
         curl_setopt_array($ch, $opts);
+        Tls::apply($ch);
         return $ch;
     }
 

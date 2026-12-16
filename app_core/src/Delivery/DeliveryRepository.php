@@ -53,6 +53,38 @@ final class DeliveryRepository extends TenantRepository
             ['project_id' => $projectId]
         );
 
+        $measured = 0;
+        $improved = 0;
+        $declined = 0;
+        $unchanged = 0;
+        $top3 = 0;
+        $top10 = 0;
+        $top100 = 0;
+        foreach ($keywords as $keyword) {
+            $latest = $keyword['movement']['latest'] ?? null;
+            if ($latest === null) {
+                continue;
+            }
+            $measured++;
+            if ($latest <= 3) {
+                $top3++;
+            }
+            if ($latest <= 10) {
+                $top10++;
+            }
+            if ($latest <= 100) {
+                $top100++;
+            }
+            $movementStatus = $keyword['movement']['status'] ?? null;
+            if ($movementStatus === 'improved') {
+                $improved++;
+            } elseif ($movementStatus === 'declined') {
+                $declined++;
+            } elseif ($movementStatus === 'unchanged') {
+                $unchanged++;
+            }
+        }
+
         return [
             'keywords' => $keywords,
             'groups' => array_map(static fn (array $group): array => [
@@ -60,8 +92,15 @@ final class DeliveryRepository extends TenantRepository
                 'name' => (string) $group['name'],
             ], $groups),
             'summary' => [
+                'total' => count($keywords),
                 'tracked' => count($keywords),
-                'measured' => count(array_filter($keywords, static fn (array $keyword): bool => ($keyword['movement']['latest'] ?? null) !== null)),
+                'measured' => $measured,
+                'improved' => $improved,
+                'declined' => $declined,
+                'unchanged' => $unchanged,
+                'top3' => $top3,
+                'top10' => $top10,
+                'top100' => $top100,
             ],
         ];
     }
@@ -433,17 +472,19 @@ final class DeliveryRepository extends TenantRepository
         $ownScore = 0;
         foreach ($keywordRows as $keyword) {
             $latest = $keyword['movement']['latest'] ?? null;
-            if ($latest !== null) {
+            if ($latest !== null && ($keyword['movement']['previous'] ?? null) !== null) {
                 $ownScore += max(0, 101 - (int) $latest);
             }
         }
-        if ($ownScore > 0) {
-            $voice[] = ['name' => (string) $project['domain'], 'share' => $ownScore];
-        }
+        $competitorSlices = [];
         foreach ($competitors as $competitor) {
             if (($competitor['visibilityScore'] ?? 0) > 0) {
-                $voice[] = ['name' => $competitor['name'], 'share' => $competitor['visibilityScore']];
+                $competitorSlices[] = ['name' => $competitor['name'], 'share' => $competitor['visibilityScore']];
             }
+        }
+        if ($ownScore > 0 && $competitorSlices !== []) {
+            $voice[] = ['name' => (string) $project['domain'], 'share' => $ownScore];
+            array_push($voice, ...$competitorSlices);
         }
         $voiceTotal = array_sum(array_column($voice, 'share'));
         if ($voiceTotal > 0) {
@@ -462,6 +503,9 @@ final class DeliveryRepository extends TenantRepository
                 ['project_id' => $projectId]
             );
             $critical = (int) ($audit['issues_critical'] ?? 0);
+            if (is_array($audit) && $audit['health_score'] !== null) {
+                $project['seo_score'] = $audit['health_score'];
+            }
         } catch (\Throwable) {
             $critical = 0;
         }
@@ -987,14 +1031,14 @@ final class DeliveryRepository extends TenantRepository
             []
         );
         $domain = (string) ($project['domain'] ?? 'the workspace');
-        $score = $project['seo_score'] ?? null;
+        $score = $dashboard['kpis']['seoScore'] ?? ($project['seo_score'] ?? null);
         $summary = $score === null
             ? "{$domain} has not been audited yet."
             : "{$domain} has an SEO health score of {$score}.";
         $data = [
             'performance' => [
-                'organicTraffic' => $dashboard['kpis']['organicTraffic'] ?? 0,
-                'clicks' => $dashboard['kpis']['clicks'] ?? 0,
+                'organicTraffic' => $dashboard['kpis']['organicTraffic'] ?? null,
+                'clicks' => $dashboard['kpis']['clicks'] ?? null,
                 'trend' => $dashboard['trends']['traffic'] ?? [],
             ],
             'keywords' => [
@@ -1160,8 +1204,14 @@ final class DeliveryRepository extends TenantRepository
         }
         $started = microtime(true);
         $labels = array_column($this->aiWorkflows()['workflows'], 'label', 'type');
+        $publicUrl = str_starts_with($domain, 'http') ? $domain : 'https://' . $domain;
+        $meta = 'Professional search guidance for ' . $domain . ', covering the pages, keywords, and technical checks already stored for this website.';
         $body = "# " . ($labels[$type] ?? $type) . "\n\n"
-            . "This draft is grounded in workspace evidence for {$domain}. It is internal until a lead reviews it.\n\n"
+            . "Target URL: {$publicUrl}\n"
+            . "Page label: {$domain}\n"
+            . "Meta description: {$meta}\n"
+            . "JSON-LD description: {$meta}\n\n"
+            . "This draft is grounded in workspace evidence for {$publicUrl}. It is internal until a lead reviews it.\n\n"
             . ($instructions !== '' ? $instructions : 'No additional instructions provided.')
             . "\n\n## Analyst context\nUse tracked keywords, the latest audit, and Search Console imports before sending anything to a client.\n";
         $id = Uuid::v4();
@@ -1331,8 +1381,6 @@ final class DeliveryRepository extends TenantRepository
         $status = null;
         if ($latestPos !== null && $previousPos !== null) {
             $status = $latestPos < $previousPos ? 'improved' : ($latestPos > $previousPos ? 'declined' : 'unchanged');
-        } elseif ($latestPos !== null) {
-            $status = 'unchanged';
         }
 
         return [
@@ -1700,7 +1748,8 @@ final class DeliveryRepository extends TenantRepository
 
     private function cleanKeyword(string $keyword): string
     {
-        $clean = trim(preg_replace('/\s+/', ' ', $keyword) ?? '');
+        $decoded = html_entity_decode($keyword, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $clean = trim(preg_replace('/\s+/', ' ', $decoded) ?? '');
         if ($clean === '' || strlen($clean) > 180) {
             throw new HttpException(422, 'validation_error', 'Keyword is required.');
         }

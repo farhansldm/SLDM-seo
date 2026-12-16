@@ -100,8 +100,10 @@ final class CrawlWorker
             };
 
             if (!$robots['disallowAll']) {
+                $sitemapUrls = $sitemapResult['urls'];
+                sort($sitemapUrls, SORT_STRING);
                 $enqueueUrl($homeUrl, 0);
-                foreach ($sitemapResult['urls'] as $smUrl) {
+                foreach ($sitemapUrls as $smUrl) {
                     if (count($seedQueue) >= $maxPages) {
                         break;
                     }
@@ -379,7 +381,10 @@ final class CrawlWorker
             $this->parseSitemapUrl((string) $smUrl, $origin, $collected, $visitedMaps, $maxUrls, 0);
         }
 
-        return ['urls' => array_slice(array_values($collected), 0, $maxUrls)];
+        $urls = array_values($collected);
+        sort($urls, SORT_STRING);
+
+        return ['urls' => array_slice($urls, 0, $maxUrls)];
     }
 
     /**
@@ -394,7 +399,7 @@ final class CrawlWorker
         int $maxUrls,
         int $depth
     ): void {
-        if ($depth > 1 || isset($visitedMaps[$sitemapUrl]) || count($collected) >= $maxUrls) {
+        if ($depth > 4 || isset($visitedMaps[$sitemapUrl]) || count($collected) >= $maxUrls) {
             return;
         }
         $visitedMaps[$sitemapUrl] = true;
@@ -426,7 +431,7 @@ final class CrawlWorker
                     if ($subCount >= 5 || count($collected) >= $maxUrls) {
                         break;
                     }
-                    $subUrl = trim($locNode->textContent ?? '');
+                    $subUrl = $this->absoluteSitemapLoc(trim($locNode->textContent ?? ''), $origin);
                     if ($subUrl !== '') {
                         $subCount++;
                         $this->parseSitemapUrl($subUrl, $origin, $collected, $visitedMaps, $maxUrls, $depth + 1);
@@ -442,7 +447,7 @@ final class CrawlWorker
                     if (count($collected) >= $maxUrls) {
                         break;
                     }
-                    $locUrl = trim($locNode->textContent ?? '');
+                    $locUrl = $this->absoluteSitemapLoc(trim($locNode->textContent ?? ''), $origin);
                     $locHost = strtolower((string) parse_url($locUrl, PHP_URL_HOST));
                     $locBare = preg_replace('/^www\./', '', $locHost) ?? $locHost;
                     if ($locUrl !== '' && $locBare === $originBare) {
@@ -458,6 +463,18 @@ final class CrawlWorker
     /**
      * @param array<string, mixed> $columns
      */
+    private function absoluteSitemapLoc(string $loc, string $origin): string
+    {
+        if ($loc === '') {
+            return '';
+        }
+        if (preg_match('#^https?://#i', $loc) === 1) {
+            return $loc;
+        }
+
+        return rtrim($origin, '/') . '/' . ltrim($loc, '/');
+    }
+
     private function updateAuditRunStatus(string $auditRunId, string $workspaceId, string $status, array $columns = []): void
     {
         $sets = ['status = :status'];
