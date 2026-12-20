@@ -161,9 +161,9 @@ final class AppFactory
         $router->post('/clients/{clientId}/websites', [$clients, 'createWebsite'], $leadOrAdmin);
         $router->patch('/websites/{websiteId}', [$clients, 'updateWebsite'], $leadOrAdmin);
         $router->delete('/websites/{websiteId}', [$clients, 'deleteWebsite'], $leadOrAdmin);
-        $router->get('/team-members', [$clients, 'team'], $authOnly);
-        $router->post('/team-members', [$clients, 'invite'], $leadOrAdmin);
-        $router->patch('/team-members/{userId}/status', [$clients, 'memberStatus'], $leadOrAdmin);
+        $router->get('/team-members', [$clients, 'team'], $leadOrAdmin);
+        $router->post('/team-members', [$clients, 'invite'], $adminOnly);
+        $router->patch('/team-members/{userId}/status', [$clients, 'memberStatus'], $adminOnly);
 
         // Audits, Job Queue Progress & Private Exports
         $router->get('/audits', [$audits, 'list'], $auditRoles);

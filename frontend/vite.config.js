@@ -3,14 +3,19 @@ import path from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-function cleanPublicHtmlAssets(targetOutDir) {
+function cleanPublicHtmlAssets() {
   return {
     name: "clean-public-html-assets",
     apply: "build",
-    buildStart() {
-      const assetsDir = path.resolve(import.meta.dirname, targetOutDir, "assets");
-      if (fs.existsSync(assetsDir)) {
-        fs.rmSync(assetsDir, { recursive: true, force: true });
+    writeBundle(options, bundle) {
+      if (!options.dir) return;
+      const assetsDir = path.resolve(options.dir, "assets");
+      if (!fs.existsSync(assetsDir) || fs.lstatSync(assetsDir).isSymbolicLink()) return;
+      for (const file of fs.readdirSync(assetsDir, { withFileTypes: true })) {
+        if (!file.isFile() || !/-[\w-]{8}\.(js|css)$/.test(file.name)) continue;
+        if (!Object.hasOwn(bundle, `assets/${file.name}`)) {
+          fs.unlinkSync(path.join(assetsDir, file.name));
+        }
       }
     },
   };
@@ -20,7 +25,7 @@ export default defineConfig(({ command }) => {
   if (command === "build") process.env.NODE_ENV = "production";
   const outDir = "../public_html";
   return {
-    plugins: [react(), cleanPublicHtmlAssets(outDir)],
+    plugins: [react(), cleanPublicHtmlAssets()],
     build: {
       outDir,
       emptyOutDir: false,

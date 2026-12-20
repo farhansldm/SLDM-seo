@@ -142,7 +142,7 @@ export function ProjectsPage() {
     try {
       const response = editingId
         ? await updateProject(editingId, payload)
-        : await createProject(payload);
+        : await createProject({ ...payload, clientId: workspace.clientId || undefined });
       await workspace.refreshProjects();
       if (response.project?.id) workspace.setProjectId(response.project.id);
       setDialogOpen(false);

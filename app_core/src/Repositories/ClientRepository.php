@@ -4,12 +4,29 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Contracts\AuthContract;
 use App\Core\HttpException;
 use App\Core\Uuid;
 use PDO;
 
 final class ClientRepository extends TenantRepository
 {
+    private function atomic(callable $operation): mixed
+    {
+        if ($this->pdo->inTransaction()) {
+            return $operation();
+        }
+        $this->pdo->beginTransaction();
+        try {
+            $result = $operation();
+            $this->pdo->commit();
+            return $result;
+        } catch (\Throwable $error) {
+            $this->pdo->rollBack();
+            throw $error;
+        }
+    }
+
     public function ensureDefaultClient(): void
     {
         $count = (int) $this->fetchOneScoped(
@@ -127,6 +144,11 @@ final class ClientRepository extends TenantRepository
 
     public function delete(string $clientId): void
     {
+        $this->atomic(fn () => $this->deleteWithProjects($clientId));
+    }
+
+    private function deleteWithProjects(string $clientId): void
+    {
         $this->findOrFail($clientId);
         $projects = $this->fetchAllScoped(
             'SELECT id FROM projects WHERE workspace_id = :workspace_id AND client_id = :client_id',
@@ -147,6 +169,11 @@ final class ClientRepository extends TenantRepository
      * @return array<string, mixed>
      */
     public function addContact(string $clientId, array $input): array
+    {
+        return $this->atomic(fn () => $this->insertContact($clientId, $input));
+    }
+
+    private function insertContact(string $clientId, array $input): array
     {
         $this->findOrFail($clientId);
         $name = trim((string) ($input['name'] ?? ''));
@@ -293,15 +320,39 @@ final class ClientRepository extends TenantRepository
 
     public function setMemberStatus(string $userId, bool $isActive): void
     {
+        $this->atomic(fn () => $this->changeStatus($userId, $isActive));
+    }
+
+    private function changeStatus(string $userId, bool $isActive): void
+    {
         $member = $this->fetchOneScoped(
-            'SELECT user_id FROM workspace_members WHERE workspace_id = :workspace_id AND user_id = :user_id LIMIT 1',
+            'SELECT u.id, u.is_active FROM users u JOIN workspace_members wm ON wm.user_id = u.id
+             WHERE wm.workspace_id = :workspace_id AND wm.user_id = :user_id LIMIT 1'
+             . ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : ''),
             ['user_id' => $userId]
         );
         if ($member === null) {
             throw new HttpException(404, 'member_not_found', 'Team member not found.');
         }
+        $userId = (string) $member['id'];
         if ($userId === $this->userId() && !$isActive) {
             throw new HttpException(422, 'validation_error', 'You cannot deactivate your own account.');
+        }
+        if ((bool) $member['is_active'] === $isActive) {
+            return;
+        }
+        // Account status is global until the schema supports per-membership suspension.
+        if ($this->fetchOneScoped(
+            'SELECT user_id FROM workspace_members WHERE user_id = :id AND workspace_id <> :workspace_id LIMIT 1',
+            ['id' => $userId]
+        ) !== null) {
+            throw new HttpException(409, 'shared_account', 'Cannot change account status across multiple workspaces.');
+        }
+        if (!$isActive) {
+            $this->executeScoped(
+                'UPDATE auth_sessions SET revoked_at = :now WHERE workspace_id = :workspace_id AND user_id = :id AND revoked_at IS NULL',
+                ['now' => gmdate('Y-m-d H:i:s'), 'id' => $userId]
+            );
         }
         $stmt = $this->pdo->prepare('UPDATE users SET is_active = :is_active WHERE id = :id');
         $stmt->execute(['is_active' => $isActive ? 1 : 0, 'id' => $userId]);
@@ -313,20 +364,18 @@ final class ClientRepository extends TenantRepository
      */
     public function invite(array $input): array
     {
+        $validated = AuthContract::validateInvite($input);
+        $validated['clientId'] = $input['clientId'] ?? '';
+        return $this->atomic(fn () => $this->insertMember($validated));
+    }
+
+    private function insertMember(array $input): array
+    {
         $email = strtolower(trim((string) ($input['email'] ?? '')));
         $fullName = trim((string) ($input['fullName'] ?? ''));
         $role = (string) ($input['role'] ?? 'analyst');
         $password = (string) ($input['password'] ?? '');
         $clientId = trim((string) ($input['clientId'] ?? ''));
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $fullName === '') {
-            throw new HttpException(422, 'validation_error', 'Invite name and email are required.');
-        }
-        if (!in_array($role, ['admin', 'seo_lead', 'analyst', 'content_writer'], true)) {
-            throw new HttpException(422, 'validation_error', 'Choose a valid workspace role.');
-        }
-        if (strlen($password) < 8 || !preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
-            throw new HttpException(422, 'validation_error', 'Password must be at least 8 characters and include letters and numbers.');
-        }
         if ($clientId !== '') {
             $this->findOrFail($clientId);
         }
@@ -337,6 +386,7 @@ final class ClientRepository extends TenantRepository
         $now = gmdate('Y-m-d H:i:s');
         if (is_array($user)) {
             $userId = (string) $user['id'];
+            $fullName = (string) $user['full_name'];
             $member = $this->fetchOneScoped(
                 'SELECT user_id FROM workspace_members WHERE workspace_id = :workspace_id AND user_id = :user_id LIMIT 1',
                 ['user_id' => $userId]

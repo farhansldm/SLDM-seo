@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Contracts;
 
 use App\Core\HttpException;
+use App\Core\Uuid;
 
 final class ProjectContract
 {
@@ -30,8 +31,13 @@ final class ProjectContract
     {
         $domain = self::normalizeDomain(ValidationHelper::requiredString($input, 'domain', 3, 255));
         $name = ValidationHelper::optionalNullableString($input, 'name', 150) ?? $domain;
+        $clientId = $input['clientId'] ?? null;
+        if ($clientId !== null && (!is_string($clientId) || !Uuid::isValid($clientId))) {
+            throw new HttpException(422, 'validation_error', 'Invalid client ID.', ['field' => 'clientId']);
+        }
 
         return [
+            'clientId' => $clientId,
             'domain' => $domain,
             'name' => $name,
             'industryTag' => ValidationHelper::optionalNullableString($input, 'industryTag', 64) ?? 'general',

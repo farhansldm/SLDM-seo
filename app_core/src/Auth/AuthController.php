@@ -363,6 +363,7 @@ final class AuthController
             throw new HttpException(404, 'member_not_found', 'Team member not found in active workspace.');
         }
 
+        $targetUserId = (string) $member['id'];
         if ($targetUserId === $context->userId && (($input['isActive'] ?? true) === false || (isset($input['role']) && $input['role'] !== 'admin'))) {
             throw new HttpException(422, 'self_lockout_blocked', 'You cannot demote or deactivate your own administrator account.');
         }
@@ -370,22 +371,25 @@ final class AuthController
         $nextRole = $input['role'] ?? (string) $member['role'];
         $nextActive = array_key_exists('isActive', $input) ? (bool) $input['isActive'] : ((int) $member['is_active'] === 1);
 
-        if (isset($input['role'])) {
-            $upRole = $this->pdo->prepare(
-                'UPDATE workspace_members SET role = :role WHERE workspace_id = :workspace_id AND user_id = :user_id'
-            );
-            $upRole->execute([
-                'role' => $nextRole,
-                'workspace_id' => $context->workspaceId,
-                'user_id' => $targetUserId,
-            ]);
-        }
-        if (array_key_exists('isActive', $input)) {
-            $upUser = $this->pdo->prepare('UPDATE users SET is_active = :is_active WHERE id = :user_id');
-            $upUser->execute([
-                'is_active' => $nextActive ? 1 : 0,
-                'user_id' => $targetUserId,
-            ]);
+        $this->pdo->beginTransaction();
+        try {
+            if (array_key_exists('isActive', $input)) {
+                (new \App\Repositories\ClientRepository($this->pdo, $context))->setMemberStatus($targetUserId, $nextActive);
+            }
+            if (isset($input['role'])) {
+                $upRole = $this->pdo->prepare(
+                    'UPDATE workspace_members SET role = :role WHERE workspace_id = :workspace_id AND user_id = :user_id'
+                );
+                $upRole->execute([
+                    'role' => $nextRole,
+                    'workspace_id' => $context->workspaceId,
+                    'user_id' => $targetUserId,
+                ]);
+            }
+            $this->pdo->commit();
+        } catch (\Throwable $error) {
+            $this->pdo->rollBack();
+            throw $error;
         }
 
         return Response::ok([

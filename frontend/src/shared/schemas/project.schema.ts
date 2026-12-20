@@ -46,6 +46,7 @@ export const DeleteProjectDataSchema = z.object({
 });
 
 export const CreateProjectRequestSchema = z.object({
+  clientId: z.string().uuid().optional(),
   domain: z.string().trim().min(3).max(255),
   name: z.string().trim().min(1).max(150).optional(),
   industryTag: z.string().trim().min(1).max(64).optional(),
@@ -61,7 +62,7 @@ export const CreateProjectRequestSchema = z.object({
   gscPropertyUri: z.string().trim().max(255).nullable().optional(),
 });
 
-export const UpdateProjectRequestSchema = CreateProjectRequestSchema.partial();
+export const UpdateProjectRequestSchema = CreateProjectRequestSchema.omit({ clientId: true }).partial();
 
 export type ProjectRecord = z.infer<typeof ProjectSchema>;
 export type CreateProjectInput = z.infer<typeof CreateProjectRequestSchema>;

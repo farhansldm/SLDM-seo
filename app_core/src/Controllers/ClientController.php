@@ -86,7 +86,10 @@ final class ClientController
 
     public function memberStatus(Request $request, array $params, mixed $context): Response
     {
-        $active = (bool) ($request->body()['isActive'] ?? false);
+        $active = $request->body()['isActive'] ?? null;
+        if (!is_bool($active)) {
+            throw new HttpException(422, 'validation_error', 'isActive must be boolean.');
+        }
         $this->repo($context)->setMemberStatus($this->id($params, 'userId'), $active);
         return Response::ok(['updated' => true]);
     }

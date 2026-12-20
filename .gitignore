@@ -11,6 +11,8 @@ app_core/vendor/
 app_core/config/env.php
 
 # Runtime Storage & Legacy Output
+storage/local/*.sqlite*
+storage/local/review-build-*/
 output/
 storage/exports/*
 !storage/exports/.gitkeep

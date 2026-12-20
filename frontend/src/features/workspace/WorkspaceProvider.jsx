@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { fetchClients } from "../clients/clientApi.js";
@@ -17,6 +17,14 @@ function storageKey(workspaceId, name) {
 
 /** @param {{ children: import("react").ReactNode }} props */
 export function WorkspaceProvider({ children }) {
+  const { isAuthenticated, user, workspace } = useAuth();
+  const scope = isAuthenticated ? JSON.stringify([user?.id, workspace?.id ?? user?.workspaceId]) : "signed-out";
+  return <WorkspaceState key={scope}>{children}</WorkspaceState>;
+}
+
+/** @param {{ children: import("react").ReactNode }} props */
+function WorkspaceState({ children }) {
+  const request = useRef(0);
   const { isAuthenticated, user, workspace, workspaces } = useAuth();
   /** @type {[any[], Function]} */
   const [projects, setProjects] = useState([]);
@@ -29,6 +37,7 @@ export function WorkspaceProvider({ children }) {
   const activeWorkspaceId = workspace?.id ?? user?.workspaceId ?? "";
 
   const loadProjects = useCallback(async () => {
+    const version = ++request.current;
     if (!isAuthenticated || !activeWorkspaceId) {
       setProjects([]);
       setClients([]);
@@ -39,12 +48,17 @@ export function WorkspaceProvider({ children }) {
     }
     setStatus("loading");
     try {
-      const [projectResponse, clientResponse] = await Promise.all([fetchProjects(), fetchClients()]);
+      // Loading clients backfills ownership for legacy projects.
+      const clientResponse = await fetchClients();
+      if (version !== request.current) return [];
+      const projectResponse = await fetchProjects();
+      if (version !== request.current) return [];
       const nextProjects = projectResponse.projects ?? [];
+      /** @type {{id: string}[]} */
       const nextClients = clientResponse.clients ?? [];
       const savedClient = window.localStorage.getItem(storageKey(activeWorkspaceId, "client"));
       const nextClientId = (savedClient && nextClients.some((client) => client.id === savedClient) ? savedClient : nextClients[0]?.id) ?? "";
-      const clientProjects = nextProjects.filter((project) => !nextClientId || project.clientId === nextClientId || !project.clientId);
+      const clientProjects = nextProjects.filter((project) => (project.clientId ?? "") === nextClientId);
       const saved = window.localStorage.getItem(storageKey(activeWorkspaceId, "project"));
       const nextId = (saved && clientProjects.some((project) => project.id === saved) ? saved : clientProjects[0]?.id) ?? "";
       setProjects(nextProjects);
@@ -54,6 +68,7 @@ export function WorkspaceProvider({ children }) {
       setStatus("ready");
       return nextProjects;
     } catch {
+      if (version !== request.current) return [];
       setProjects([]);
       setClients([]);
       setProjectIdState("");
@@ -102,7 +117,7 @@ export function WorkspaceProvider({ children }) {
     [clientId, clients],
   );
   const clientProjects = useMemo(
-    () => projects.filter((project) => !clientId || project.clientId === clientId || !project.clientId),
+    () => projects.filter((project) => (project.clientId ?? "") === clientId),
     [clientId, projects],
   );
 

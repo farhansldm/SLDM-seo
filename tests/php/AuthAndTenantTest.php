@@ -209,19 +209,34 @@ final class AuthAndTenantTest extends TestCase
             'role' => 'analyst',
         ], ['authorization' => 'Bearer ' . $leadToken]);
         $this->assertSame(403, $leadInvite->status());
+        $leadHeaders = ['authorization' => 'Bearer ' . $leadToken];
+        $this->assertSame(403, $this->dispatch('POST', '/team-members', [], $leadHeaders)->status());
+        $this->assertSame(403, $this->dispatch('PATCH', '/team-members/' . $this->adminAId . '/status', ['isActive' => false], $leadHeaders)->status());
+        $this->assertSame(403, $this->dispatch('GET', '/team-members', [], ['authorization' => 'Bearer ' . $writerToken])->status());
         $this->assertSame('forbidden', $leadInvite->payload()['error']['code']);
 
         // seo_lead CAN create projects and view team
+        $this->pdo->exec('CREATE TABLE clients (id TEXT PRIMARY KEY, workspace_id TEXT, created_at TEXT)');
+        $addClient = $this->pdo->prepare('INSERT INTO clients VALUES (?, ?, ?)');
+        $addClient->execute([$this->adminAId, $this->wsAId, '2025-01-01']);
+        $addClient->execute([$this->wsAId, $this->wsAId, '2025-02-01']);
+        $addClient->execute([$this->wsBId, $this->wsBId, '2025-02-01']);
+        foreach (['invalid' => 422, $this->wsBId => 404] as $clientId => $expected) {
+            $response = $this->dispatch('POST', '/projects', ['domain' => 'example.org', 'clientId' => $clientId], $leadHeaders);
+            $this->assertSame($expected, $response->status());
+        }
         $leadTeam = $this->dispatch('GET', '/auth/team', [], ['authorization' => 'Bearer ' . $leadToken]);
         $this->assertSame(200, $leadTeam->status());
 
         $createRes = $this->dispatch('POST', '/projects', [
             'domain' => 'https://www.sydneyleads.com.au',
+            'clientId' => $this->wsAId,
             'name' => 'Sydney Leads',
             'industryTag' => 'lead_gen',
             'targetLocationCode' => 2036,
         ], ['authorization' => 'Bearer ' . $leadToken]);
         $this->assertSame(201, $createRes->status());
+        $this->assertSame($this->wsAId, $createRes->payload()['data']['project']['clientId']);
         $projectId = $createRes->payload()['data']['project']['id'];
         $this->assertSame('sydneyleads.com.au', $createRes->payload()['data']['project']['domain']);
 
@@ -249,6 +264,24 @@ final class AuthAndTenantTest extends TestCase
         ], ['authorization' => 'Bearer ' . $adminToken]);
         $this->assertSame(200, $promote->status());
         $this->assertSame('seo_lead', $promote->payload()['data']['member']['role']);
+    }
+
+    public function testSharedAccountStatusAndRoleRemainIntact(): void
+    {
+        $headers = ['authorization' => 'Bearer ' . $this->loginToken('admin-a@sldm.com', 'AdminPass123!')];
+        $this->pdo->prepare('INSERT INTO workspace_members (workspace_id, user_id, role, created_at) VALUES (?, ?, ?, ?)')
+            ->execute([$this->wsAId, $this->adminBId, 'analyst', gmdate('Y-m-d H:i:s')]);
+        $path = '/team-members/' . $this->adminBId . '/status';
+        $this->assertSame(422, $this->dispatch('PATCH', $path, ['isActive' => 'false'], $headers)->status());
+        $this->assertSame(409, $this->dispatch('PATCH', $path, ['isActive' => false], $headers)->status());
+        $this->assertSame(409, $this->dispatch('PATCH', '/auth/team/' . $this->adminBId . '/role', [
+            'role' => 'seo_lead', 'isActive' => false,
+        ], $headers)->status());
+        $stmt = $this->pdo->prepare('SELECT role, is_active FROM workspace_members JOIN users ON users.id = user_id WHERE workspace_id = ? AND user_id = ?');
+        $stmt->execute([$this->wsAId, $this->adminBId]);
+        $row = $stmt->fetch();
+        $this->assertSame('analyst', $row['role']);
+        $this->assertSame(1, (int) $row['is_active']);
     }
 
     public function testCrossWorkspaceTenantIsolationBlocksOtherWorkspaceAccess(): void
