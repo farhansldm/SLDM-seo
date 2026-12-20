@@ -28,6 +28,7 @@ export function fetchTelemetryKeywordIdeas(input: {
   locationCode?: number;
   languageCode?: string;
   limit?: number;
+  websiteId?: string;
 }) {
   return apiRequest("/keywords/ideas", {
     method: "POST",

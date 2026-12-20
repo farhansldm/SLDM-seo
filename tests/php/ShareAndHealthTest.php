@@ -120,7 +120,7 @@ final class ShareAndHealthTest extends TestCase
     private function createSchema(PDO $pdo): void
     {
         $pdo->exec('CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, default_country_code TEXT NOT NULL DEFAULT "AU", default_location_code INTEGER NOT NULL DEFAULT 2036, created_at TEXT NOT NULL)');
-        $pdo->exec("CREATE TABLE projects (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, domain TEXT NOT NULL, name TEXT NOT NULL, industry_tag TEXT NOT NULL DEFAULT 'general', status TEXT NOT NULL DEFAULT 'active', seo_score INTEGER NULL, last_audit_at TEXT NULL, share_token TEXT NULL UNIQUE, created_at TEXT NOT NULL)");
+        $pdo->exec("CREATE TABLE projects (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, client_id TEXT NULL, domain TEXT NOT NULL, name TEXT NOT NULL, industry_tag TEXT NOT NULL DEFAULT 'general', status TEXT NOT NULL DEFAULT 'active', seo_score INTEGER NULL, last_audit_at TEXT NULL, share_token TEXT NULL UNIQUE, created_at TEXT NOT NULL)");
         $pdo->exec("CREATE TABLE audit_runs (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', health_score INTEGER NULL, total_pages INTEGER NOT NULL DEFAULT 0, pages_crawled INTEGER NOT NULL DEFAULT 0, issues_critical INTEGER NOT NULL DEFAULT 0, issues_high INTEGER NOT NULL DEFAULT 0, completed_at TEXT NULL, created_at TEXT NOT NULL)");
         $pdo->exec('CREATE TABLE system_heartbeats (service_key TEXT PRIMARY KEY, last_ran_at TEXT NOT NULL, meta_json TEXT NULL)');
     }

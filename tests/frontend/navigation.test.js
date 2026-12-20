@@ -9,7 +9,7 @@ function labelsFor(role) {
 describe("application navigation", () => {
   it("shows internal company SEO & reporting tools to administrators and SEO leads", () => {
     expect(labelsFor("admin")).toEqual(
-      expect.arrayContaining(["Overview", "Projects & Team", "SEO performance", "Keywords", "Technical audits", "AI analyst", "Tasks and alerts", "Reports"]),
+      expect.arrayContaining(["Overview", "Clients", "Websites", "Projects & Team", "SEO performance", "Keywords", "Technical audits", "AI analyst", "Tasks and alerts", "Reports"]),
     );
     expect(labelsFor("seo_lead")).toEqual(
       expect.arrayContaining(["Overview", "Projects & Team", "Reports"]),
@@ -22,7 +22,7 @@ describe("application navigation", () => {
     expect(labelsFor("content_writer")).not.toContain("Reports");
     expect(labelsFor("content_writer")).not.toContain("Technical audits");
     expect(labelsFor("content_writer")).toEqual(
-      expect.arrayContaining(["Overview", "Projects & Team", "Keywords", "AI analyst", "Tasks and alerts"]),
+      expect.arrayContaining(["Overview", "Clients", "Websites", "Projects & Team", "Keywords", "AI analyst", "Tasks and alerts"]),
     );
   });
 
@@ -33,8 +33,8 @@ describe("application navigation", () => {
 
   it("uses readable breadcrumb titles for known and legacy-mapped routes", () => {
     expect(titleForPath("/projects")).toBe("Projects & Team");
-    expect(titleForPath("/clients")).toBe("Projects & Team");
-    expect(titleForPath("/websites")).toBe("Projects & Team");
+    expect(titleForPath("/clients")).toBe("Clients");
+    expect(titleForPath("/websites")).toBe("Websites");
     expect(titleForPath("/seo-dashboard")).toBe("SEO performance");
     expect(titleForPath("/unknown")).toBe("Workspace");
   });

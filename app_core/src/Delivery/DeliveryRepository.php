@@ -510,16 +510,25 @@ final class DeliveryRepository extends TenantRepository
             $critical = 0;
         }
 
-        $hasLive = $metrics !== [] || $movement['measured'] > 0 || $backlinkCount > 0;
+        $liveRankings = 0;
+        foreach ($keywordRows as $keyword) {
+            if (($keyword['rankingSource'] ?? '') !== '' && ($keyword['rankingSource'] ?? '') !== 'sample' && ($keyword['movement']['latest'] ?? null) !== null) {
+                $liveRankings++;
+            }
+        }
+        $liveReadings = $this->livePageReadings($projectId);
+        $hasLive = $metrics !== [] || $liveRankings > 0 || $backlinkCount > 0 || $liveReadings !== null;
 
         return [
             'website' => ['id' => (string) $project['id'], 'domain' => (string) $project['domain']],
-            'client' => ['id' => $this->workspaceId(), 'companyName' => (string) ($workspace['name'] ?? 'Workspace')],
+            'client' => ['id' => $this->clientIdForProject($projectId), 'companyName' => $this->clientNameForProject($projectId, (string) ($workspace['name'] ?? 'Workspace'))],
             'audience' => 'internal',
             'freshness' => [
                 'mode' => $hasLive ? 'live' : 'empty',
-                'lastUpdatedAt' => $lastUpdated,
+                'lastUpdatedAt' => $liveReadings['auditedAt'] ?? $lastUpdated,
+                'source' => $metrics !== [] ? 'search_console' : ($liveReadings !== null ? 'live_crawl' : ($liveRankings > 0 ? 'rankings' : 'none')),
             ],
+            'liveReadings' => $liveReadings,
             'trackedKeywordsCount' => count($keywordRows),
             'kpis' => [
                 'organicTraffic' => $metrics === [] ? null : $traffic,
@@ -645,7 +654,7 @@ final class DeliveryRepository extends TenantRepository
     /**
      * @return array<string, mixed>
      */
-    public function createCompetitor(string $projectId, string $name, string $domain): array
+    public function createCompetitor(string $projectId, string $name, string $domain, string $priority = 'medium'): array
     {
         $this->requireProject($projectId);
         $cleanDomain = strtolower(trim(preg_replace('#^https?://#', '', $domain) ?? $domain));
@@ -671,11 +680,51 @@ final class DeliveryRepository extends TenantRepository
             'project_id' => $projectId,
             'name' => substr(trim($name), 0, 150),
             'domain' => substr($cleanDomain, 0, 255),
-            'priority' => 'medium',
+            'priority' => $this->enum($priority, ['high', 'medium', 'low'], 'medium'),
             'created_at' => gmdate('Y-m-d H:i:s'),
         ]);
 
-        return ['competitor' => ['id' => $id, 'name' => trim($name), 'domain' => $cleanDomain]];
+        return ['competitor' => ['id' => $id, 'name' => trim($name), 'domain' => $cleanDomain, 'priority' => $this->enum($priority, ['high', 'medium', 'low'], 'medium')]];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function updateCompetitor(string $competitorId, array $input): array
+    {
+        $row = $this->fetchOneScoped(
+            'SELECT id, name, domain, priority FROM competitors WHERE id = :id AND workspace_id = :workspace_id LIMIT 1',
+            ['id' => $competitorId]
+        );
+        if ($row === null) {
+            throw new HttpException(404, 'competitor_not_found', 'Competitor not found.');
+        }
+        $priority = $this->enum((string) ($input['priority'] ?? $row['priority']), ['high', 'medium', 'low'], (string) $row['priority']);
+        $name = trim((string) ($input['name'] ?? $row['name']));
+        $this->executeScoped(
+            'UPDATE competitors SET name = :name, priority = :priority WHERE id = :id AND workspace_id = :workspace_id',
+            ['id' => $competitorId, 'name' => substr($name !== '' ? $name : (string) $row['name'], 0, 150), 'priority' => $priority]
+        );
+        return ['competitor' => ['id' => $competitorId, 'name' => $name, 'domain' => (string) $row['domain'], 'priority' => $priority]];
+    }
+
+    public function deleteCompetitor(string $competitorId): void
+    {
+        $row = $this->fetchOneScoped(
+            'SELECT id FROM competitors WHERE id = :id AND workspace_id = :workspace_id LIMIT 1',
+            ['id' => $competitorId]
+        );
+        if ($row === null) {
+            throw new HttpException(404, 'competitor_not_found', 'Competitor not found.');
+        }
+        $this->executeScoped(
+            'DELETE FROM competitor_keywords WHERE workspace_id = :workspace_id AND competitor_id = :competitor_id',
+            ['competitor_id' => $competitorId]
+        );
+        $this->executeScoped(
+            'DELETE FROM competitors WHERE workspace_id = :workspace_id AND id = :id',
+            ['id' => $competitorId]
+        );
     }
 
     /**
@@ -1392,6 +1441,7 @@ final class DeliveryRepository extends TenantRepository
             'intent' => (string) $row['intent'],
             'device' => (string) $row['device'],
             'location' => (string) $row['location'],
+            'rankingSource' => $latest !== null ? (string) ($latest['source'] ?? '') : null,
             'language' => (string) $row['language_code'],
             'source' => (string) $row['source'],
             'pageMatch' => $this->pageMatch((string) $row['keyword'], (string) $project['id']),
@@ -1465,9 +1515,9 @@ final class DeliveryRepository extends TenantRepository
             'category' => (string) $row['category'],
             'assignedTo' => $row['assigned_to'] !== null ? (string) $row['assigned_to'] : null,
             'deadline' => $row['deadline'] !== null ? (string) $row['deadline'] : null,
-            'clientId' => $this->workspaceId(),
+            'clientId' => $this->clientIdForProject($row['project_id'] !== null ? (string) $row['project_id'] : null),
             'websiteId' => $row['project_id'] !== null ? (string) $row['project_id'] : null,
-            'client' => ['id' => $this->workspaceId(), 'companyName' => (string) ($workspace['name'] ?? 'Workspace')],
+            'client' => ['id' => $this->clientIdForProject($row['project_id'] !== null ? (string) $row['project_id'] : null), 'companyName' => $this->clientNameForProject($row['project_id'] !== null ? (string) $row['project_id'] : null, (string) ($workspace['name'] ?? 'Workspace'))],
             'website' => $project !== null ? ['domain' => (string) $project['domain']] : null,
             'createdAt' => (string) $row['created_at'],
         ];
@@ -1525,7 +1575,8 @@ final class DeliveryRepository extends TenantRepository
             'createdAt' => (string) $row['created_at'],
             'approvedAt' => $row['approved_at'] !== null ? (string) $row['approved_at'] : null,
             'pdfUrl' => $pdfReady ? '/reports/' . $row['id'] . '/download' : null,
-            'client' => ['id' => $this->workspaceId(), 'companyName' => (string) ($workspace['name'] ?? 'Workspace')],
+            'clientId' => $this->clientIdForProject($row['project_id'] !== null ? (string) $row['project_id'] : null),
+            'client' => ['id' => $this->clientIdForProject($row['project_id'] !== null ? (string) $row['project_id'] : null), 'companyName' => $this->clientNameForProject($row['project_id'] !== null ? (string) $row['project_id'] : null, (string) ($workspace['name'] ?? 'Workspace'))],
             'reportData' => is_array($data) ? $data : [],
         ];
     }
@@ -1934,5 +1985,83 @@ final class DeliveryRepository extends TenantRepository
         $pdf .= "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF\n";
 
         return $pdf;
+    }
+
+    private function clientIdForProject(?string $projectId): string
+    {
+        if ($projectId !== null && $this->hasColumn('projects', 'client_id')) {
+            $row = $this->fetchOneScoped(
+                'SELECT client_id FROM projects WHERE id = :id AND workspace_id = :workspace_id LIMIT 1',
+                ['id' => $projectId]
+            );
+            if (is_array($row) && !empty($row['client_id'])) {
+                return (string) $row['client_id'];
+            }
+        }
+        return $this->workspaceId();
+    }
+
+    private function clientNameForProject(?string $projectId, string $fallback): string
+    {
+        $clientId = $this->clientIdForProject($projectId);
+        if ($clientId === $this->workspaceId() || !$this->hasColumn('clients', 'id')) {
+            return $fallback;
+        }
+        try {
+            $row = $this->fetchOneScoped(
+                'SELECT company_name FROM clients WHERE id = :id AND workspace_id = :workspace_id LIMIT 1',
+                ['id' => $clientId]
+            );
+        } catch (\Throwable) {
+            return $fallback;
+        }
+        return is_array($row) ? (string) $row['company_name'] : $fallback;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function livePageReadings(string $projectId): ?array
+    {
+        try {
+            $run = $this->fetchOneScoped(
+                "SELECT id, health_score, pages_crawled, completed_at, created_at
+                 FROM audit_runs
+                 WHERE workspace_id = :workspace_id AND project_id = :project_id AND status = 'completed'
+                 ORDER BY created_at DESC LIMIT 1",
+                ['project_id' => $projectId]
+            );
+        } catch (\Throwable) {
+            return null;
+        }
+        if ($run === null) {
+            return null;
+        }
+        try {
+            $pages = $this->fetchAllScoped(
+                'SELECT url, status_code, title, h1, word_count, canonical_status
+                 FROM crawled_pages
+                 WHERE workspace_id = :workspace_id AND audit_run_id = :audit_run_id
+                 ORDER BY url ASC',
+                ['audit_run_id' => $run['id']]
+            );
+        } catch (\Throwable) {
+            $pages = [];
+        }
+        return [
+            'source' => 'live_crawl',
+            'auditRunId' => (string) $run['id'],
+            'auditedAt' => (string) ($run['completed_at'] ?? $run['created_at']),
+            'healthScore' => $run['health_score'] !== null ? (int) $run['health_score'] : null,
+            'pagesCrawled' => (int) $run['pages_crawled'],
+            'pages' => array_map(static fn (array $page): array => [
+                'url' => (string) $page['url'],
+                'statusCode' => (int) $page['status_code'],
+                'title' => $page['title'] !== null ? (string) $page['title'] : null,
+                'h1' => $page['h1'] !== null ? (string) $page['h1'] : null,
+                'wordCount' => (int) $page['word_count'],
+                'canonicalStatus' => (string) $page['canonical_status'],
+            ], $pages),
+        ];
     }
 }

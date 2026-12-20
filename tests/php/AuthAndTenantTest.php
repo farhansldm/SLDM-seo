@@ -427,6 +427,7 @@ final class AuthAndTenantTest extends TestCase
         $pdo->exec("CREATE TABLE projects (
             id TEXT PRIMARY KEY,
             workspace_id TEXT NOT NULL,
+            client_id TEXT NULL,
             domain TEXT NOT NULL,
             name TEXT NOT NULL,
             industry_tag TEXT NOT NULL DEFAULT 'general',

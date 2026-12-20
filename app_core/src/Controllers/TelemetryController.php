@@ -12,9 +12,13 @@ use App\Core\Response;
 use App\Core\Uuid;
 use App\Queue\JobQueue;
 use App\Repositories\ProjectRepository;
+use App\Crawler\BrowserRenderer;
+use App\Crawler\DomAnalyzer;
+use App\Crawler\SafeHttpClient;
 use App\Telemetry\DataForSeoClient;
 use App\Telemetry\PsiClient;
 use App\Telemetry\SerpGapAnalyzer;
+use App\Telemetry\SiteKeywordIdeas;
 use PDO;
 
 final class TelemetryController
@@ -53,12 +57,28 @@ final class TelemetryController
         $this->requireContext($context);
         $input = TelemetryContract::validateKeywordIdeas($request->body());
 
-        $data = $this->dataForSeo->getKeywordIdeas(
-            $input['seed'],
-            $input['locationCode'],
-            $input['languageCode'],
-            $input['limit']
-        );
+        try {
+            $data = $this->dataForSeo->getKeywordIdeas(
+                $input['seed'],
+                $input['locationCode'],
+                $input['languageCode'],
+                $input['limit']
+            );
+        } catch (HttpException $exception) {
+            if ($exception->status() !== 503 || $input['websiteId'] === null) {
+                throw $exception;
+            }
+            $ctx = $this->requireContext($context);
+            $ideas = new SiteKeywordIdeas($this->pdo, new SafeHttpClient(), new DomAnalyzer(), new BrowserRenderer());
+            $data = $ideas->suggest(
+                $ctx->workspaceId,
+                $input['websiteId'],
+                $input['seed'],
+                $input['locationCode'],
+                $input['languageCode'],
+                $input['limit']
+            );
+        }
 
         return Response::ok($data);
     }

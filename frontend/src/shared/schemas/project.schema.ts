@@ -5,6 +5,14 @@ export const ProjectStatusSchema = z.enum(["active", "paused"]);
 export const ProjectSchema = z.object({
   id: z.string().min(1),
   workspaceId: z.string().min(1),
+  clientId: z.string().nullable().optional(),
+  competitors: z.array(z.object({
+    id: z.string().min(1),
+    name: z.string(),
+    domain: z.string(),
+    priority: z.string(),
+    backlinks: z.array(z.unknown()).optional(),
+  })).optional(),
   domain: z.string().min(3),
   name: z.string().min(1),
   industryTag: z.string().min(1),

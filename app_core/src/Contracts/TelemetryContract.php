@@ -42,7 +42,7 @@ final class TelemetryContract
 
     /**
      * @param array<string, mixed> $input
-     * @return array{seed: string, locationCode: int, languageCode: string, limit: int}
+     * @return array{seed: string, locationCode: int, languageCode: string, limit: int, websiteId: ?string}
      */
     public static function validateKeywordIdeas(array $input): array
     {
@@ -55,11 +55,20 @@ final class TelemetryContract
             $limit = max(1, min(100, (int) $input['limit']));
         }
 
+        $websiteId = null;
+        foreach (['websiteId', 'projectId'] as $key) {
+            if (isset($input[$key]) && is_string($input[$key]) && Uuid::isValid($input[$key])) {
+                $websiteId = $input[$key];
+                break;
+            }
+        }
+
         return [
             'seed' => $seed,
             'locationCode' => self::locationCode($input),
             'languageCode' => self::languageCode($input),
             'limit' => $limit,
+            'websiteId' => $websiteId,
         ];
     }
 

@@ -6,6 +6,7 @@ namespace App\Queue;
 
 use App\Core\Logger;
 use App\Core\Uuid;
+use App\Crawler\BrowserRenderer;
 use App\Crawler\DomAnalyzer;
 use App\Crawler\SafeHttpClient;
 use DOMDocument;
@@ -22,6 +23,7 @@ final class CrawlWorker
         private readonly SafeHttpClient $http,
         private readonly DomAnalyzer $dom,
         private readonly ?Logger $logger = null,
+        private readonly ?BrowserRenderer $renderer = null,
     ) {
     }
 
@@ -175,6 +177,21 @@ final class CrawlWorker
                             $depth
                         );
                         unset($htmlBody); // Release raw HTML immediately to protect CloudLinux RAM ceiling
+                        if (!empty($analyzed['isClientRendered']) && $this->renderer !== null) {
+                            $rendered = $this->renderer->render((string) ($resp['finalUrl'] ?? $meta['url']));
+                            if (is_string($rendered)) {
+                                $analyzed = $this->dom->analyze(
+                                    (string) $meta['url'],
+                                    (string) ($resp['finalUrl'] ?? $meta['url']),
+                                    (int) ($resp['statusCode'] ?? 200),
+                                    $rendered,
+                                    is_array($resp['headers'] ?? null) ? $resp['headers'] : [],
+                                    (int) ($resp['loadTimeMs'] ?? 0),
+                                    (int) ($resp['redirectHops'] ?? 0),
+                                    $depth
+                                );
+                            }
+                        }
                     }
 
                     // Discover internal links if budget remains

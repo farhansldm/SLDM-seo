@@ -575,7 +575,7 @@ export function KeywordPage() {
       ) : null}
 
       {activeTab === "research" ? (
-        <Panel description="DataForSEO keyword ideas, live difficulty, and a SERP gap read for the selected market." title="Keyword research">
+          <Panel description="Keyword ideas for the selected market. When DataForSEO is not configured, ideas come from the website's crawled pages and keep this website's location and device." title="Keyword research">
           <form
             className="keyword-research-form"
             onSubmit={(event) => {
@@ -583,7 +583,7 @@ export function KeywordPage() {
               run(async () => {
                 const locationCode = marketLocationCode(market);
                 const languageCode = websiteLanguageCode(selectedWebsite);
-                const response = await fetchTelemetryKeywordIdeas({ seed: seed.trim(), locationCode, languageCode, limit: 30 });
+                const response = await fetchTelemetryKeywordIdeas({ seed: seed.trim(), locationCode, languageCode, limit: 30, websiteId });
                 const nextIdeas = (response.ideas ?? []).map((/** @type {any} */ item) => mapTelemetryIdea(item, market, languageCode));
                 setIdeas(nextIdeas);
                 setGapReport(null);
@@ -637,7 +637,7 @@ export function KeywordPage() {
                   <div>
                     <strong>{idea.keyword}</strong>
                     <small>
-                      {idea.intent} · vol {idea.searchVolume} · KD {idea.difficulty} · CPC {idea.cpc ?? "—"}
+                      {idea.intent} · vol {idea.searchVolume ?? "Not measured"} · KD {idea.difficulty ?? "Not measured"} · CPC {idea.cpc ?? "Not measured"} · {idea.source === "site_crawl" ? "From crawled pages" : idea.source}
                       {idea.kdBreakdown ? ` · homepage ${Math.round(idea.kdBreakdown.homepageDominanceRatio * 100)}%` : ""}
                     </small>
                   </div>

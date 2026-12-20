@@ -10,6 +10,8 @@ import { AppShell } from "./AppShell.jsx";
 import { ToastProvider } from "../components/ui/index.js";
 
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage.jsx").then((module) => ({ default: module.ProjectsPage })));
+const ClientsPage = lazy(() => import("../features/clients/ClientsPage.jsx").then((module) => ({ default: module.ClientsPage })));
+const WebsitesPage = lazy(() => import("../features/websites/WebsitesPage.jsx").then((module) => ({ default: module.WebsitesPage })));
 const KeywordPage = lazy(() => import("../features/keywords/KeywordPage.jsx").then((module) => ({ default: module.KeywordPage })));
 const SeoDashboardPage = lazy(() => import("../features/seo-dashboard/SeoDashboardPage.jsx").then((module) => ({ default: module.SeoDashboardPage })));
 const TechnicalAuditPage = lazy(() => import("../features/audits/TechnicalAuditPage.jsx").then((module) => ({ default: module.TechnicalAuditPage })));
@@ -37,8 +39,8 @@ export function App() {
         >
           <Route index element={<DashboardPage />} />
           <Route path="projects" element={<ProtectedRoute allowedRoles={allCompanyRoles}><ProjectsPage /></ProtectedRoute>} />
-          <Route path="clients" element={<Navigate replace to="/projects" />} />
-          <Route path="websites" element={<Navigate replace to="/projects" />} />
+          <Route path="clients" element={<ProtectedRoute allowedRoles={allCompanyRoles}><ClientsPage /></ProtectedRoute>} />
+          <Route path="websites" element={<ProtectedRoute allowedRoles={allCompanyRoles}><WebsitesPage /></ProtectedRoute>} />
           <Route path="keywords" element={<ProtectedRoute allowedRoles={allCompanyRoles}><KeywordPage /></ProtectedRoute>} />
           <Route path="seo-dashboard" element={<ProtectedRoute allowedRoles={auditAndPerformanceRoles}><SeoDashboardPage /></ProtectedRoute>} />
           <Route path="audits" element={<ProtectedRoute allowedRoles={auditAndPerformanceRoles}><TechnicalAuditPage /></ProtectedRoute>} />

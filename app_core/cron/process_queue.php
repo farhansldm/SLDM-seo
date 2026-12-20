@@ -23,6 +23,7 @@ require_once dirname(__DIR__) . '/bootstrap.php';
 use App\Core\Crypto;
 use App\Core\Database;
 use App\Core\Logger;
+use App\Crawler\BrowserRenderer;
 use App\Crawler\DomAnalyzer;
 use App\Crawler\SafeHttpClient;
 use App\Queue\CrawlWorker;
@@ -78,7 +79,7 @@ try {
         defined('SLDM_CRAWL_MAX_REDIRECT_HOPS') ? SLDM_CRAWL_MAX_REDIRECT_HOPS : 5
     );
     $dom = new DomAnalyzer();
-    $crawlWorker = new CrawlWorker($pdo, $queue, $http, $dom, $logger);
+    $crawlWorker = new CrawlWorker($pdo, $queue, $http, $dom, $logger, new BrowserRenderer());
     $crypto = new Crypto((string) ($appCfg['master_key'] ?? 'fallback-master-key-change-me'));
     $gscClient = new GscClient(
         $pdo,

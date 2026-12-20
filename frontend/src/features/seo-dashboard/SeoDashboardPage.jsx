@@ -242,6 +242,17 @@ export function SeoDashboardPage() {
 
           <Tabs active={activeTab} ariaLabel="SEO research views" items={viewTabs} onChange={setActiveTab} />
 
+          {dashboard.liveReadings ? (
+            <Panel description={`Measured from the live crawl on ${formatStamp(dashboard.liveReadings.auditedAt)}. Search Console traffic stays separate until that property is connected.`} title="Live page readings">
+              <div className="record-list">
+                <div><span><strong>{dashboard.liveReadings.pagesCrawled} pages</strong><small>Health score {dashboard.liveReadings.healthScore ?? "Not scored"}</small></span></div>
+                {(dashboard.liveReadings.pages ?? []).map((/** @type {any} */ page) => (
+                  <div key={page.url}><span><strong>{page.url}</strong><small>HTTP {page.statusCode} · {page.title ?? "No title"} · H1 {page.h1 ?? "None"} · {page.wordCount} words · canonical {page.canonicalStatus}</small></span></div>
+                ))}
+              </div>
+            </Panel>
+          ) : null}
+
           {activeTab === "overview" ? (
             <section className="seo-grid">
               <Panel title="Traffic trend">

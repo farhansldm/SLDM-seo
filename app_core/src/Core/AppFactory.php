@@ -11,6 +11,7 @@ use App\Auth\RbacMiddleware;
 use App\Auth\SessionService;
 use App\Controllers\AgentController;
 use App\Controllers\AuditController;
+use App\Controllers\ClientController;
 use App\Controllers\DeliveryController;
 use App\Controllers\ProjectController;
 use App\Controllers\TelemetryController;
@@ -61,6 +62,7 @@ final class AppFactory
         $auditRoles = [$rbac->authenticate(), $rbac->requireRoles(['admin', 'seo_lead', 'analyst'])];
 
         $projects = new ProjectController($pdo);
+        $clients = new ClientController($pdo);
         $exportsRoot = isset($storageCfg['exports_path']) && is_string($storageCfg['exports_path'])
             ? $storageCfg['exports_path']
             : null;
@@ -145,6 +147,24 @@ final class AppFactory
         $router->patch('/projects/{projectId}', [$projects, 'update'], $leadOrAdmin);
         $router->delete('/projects/{projectId}', [$projects, 'delete'], $leadOrAdmin);
 
+        $router->get('/clients', [$clients, 'list'], $authOnly);
+        $router->post('/clients', [$clients, 'create'], $leadOrAdmin);
+        $router->patch('/clients/{clientId}', [$clients, 'update'], $leadOrAdmin);
+        $router->delete('/clients/{clientId}', [$clients, 'delete'], $leadOrAdmin);
+        $router->post('/clients/{clientId}/contacts', [$clients, 'addContact'], $leadOrAdmin);
+        $router->delete('/clients/{clientId}/contacts/{contactId}', [$clients, 'deleteContact'], $leadOrAdmin);
+        $router->post('/clients/{clientId}/notes', [$clients, 'addNote'], $leadOrAdmin);
+        $router->delete('/clients/{clientId}/notes/{noteId}', [$clients, 'deleteNote'], $leadOrAdmin);
+        $router->post('/clients/{clientId}/assignments', [$clients, 'assign'], $leadOrAdmin);
+        $router->delete('/clients/{clientId}/assignments/{userId}', [$clients, 'unassign'], $leadOrAdmin);
+        $router->get('/clients/{clientId}/websites', [$clients, 'websites'], $authOnly);
+        $router->post('/clients/{clientId}/websites', [$clients, 'createWebsite'], $leadOrAdmin);
+        $router->patch('/websites/{websiteId}', [$clients, 'updateWebsite'], $leadOrAdmin);
+        $router->delete('/websites/{websiteId}', [$clients, 'deleteWebsite'], $leadOrAdmin);
+        $router->get('/team-members', [$clients, 'team'], $authOnly);
+        $router->post('/team-members', [$clients, 'invite'], $leadOrAdmin);
+        $router->patch('/team-members/{userId}/status', [$clients, 'memberStatus'], $leadOrAdmin);
+
         // Audits, Job Queue Progress & Private Exports
         $router->get('/audits', [$audits, 'list'], $auditRoles);
         $router->post('/audits', [$audits, 'trigger'], $auditRoles);
@@ -187,6 +207,8 @@ final class AppFactory
         $router->post('/websites/{projectId}/metrics/import', [$delivery, 'importMetrics'], $auditRoles);
         $router->post('/websites/{projectId}/backlinks/import', [$delivery, 'importBacklinks'], $auditRoles);
         $router->post('/websites/{projectId}/competitors', [$delivery, 'createCompetitor'], $auditRoles);
+        $router->patch('/competitors/{competitorId}', [$delivery, 'updateCompetitor'], $auditRoles);
+        $router->delete('/competitors/{competitorId}', [$delivery, 'deleteCompetitor'], $auditRoles);
         $router->post('/competitors/{competitorId}/keywords/import', [$delivery, 'importCompetitorKeywords'], $auditRoles);
         $router->get('/tasks/my', [$delivery, 'myTasks'], $authOnly);
         $router->get('/tasks/workload', [$delivery, 'workload'], $leadOrAdmin);

@@ -105,8 +105,21 @@ final class DeliveryController
         return Response::ok($this->repo($context)->createCompetitor(
             $this->projectId($params),
             (string) ($body['name'] ?? $body['domain'] ?? ''),
-            (string) ($body['domain'] ?? '')
+            (string) ($body['domain'] ?? ''),
+            (string) ($body['priority'] ?? 'medium')
         ), 201);
+    }
+
+    public function updateCompetitor(Request $request, array $params, mixed $context): Response
+    {
+        return Response::ok($this->repo($context)->updateCompetitor($this->idParam($params, 'competitorId'), $request->body()));
+    }
+
+    public function deleteCompetitor(Request $request, array $params, mixed $context): Response
+    {
+        $competitorId = $this->idParam($params, 'competitorId');
+        $this->repo($context)->deleteCompetitor($competitorId);
+        return Response::ok(['deleted' => true, 'id' => $competitorId]);
     }
 
     public function importCompetitorKeywords(Request $request, array $params, mixed $context): Response

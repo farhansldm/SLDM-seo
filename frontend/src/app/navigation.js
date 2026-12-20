@@ -1,5 +1,6 @@
 import {
   Bot,
+  Building2,
   ClipboardCheck,
   FileBarChart,
   Gauge,
@@ -18,6 +19,8 @@ export const navigationGroups = [
     label: "Workspace",
     items: [
       { label: "Overview", path: "/", icon: LayoutDashboard, roles: allCompanyRoles },
+      { label: "Clients", path: "/clients", icon: Building2, roles: allCompanyRoles },
+      { label: "Websites", path: "/websites", icon: Globe2, roles: allCompanyRoles },
       { label: "Projects & Team", path: "/projects", icon: Globe2, roles: allCompanyRoles },
     ],
   },
@@ -55,6 +58,5 @@ export function navigationForRole(role) {
 export function titleForPath(pathname) {
   const item = navigationGroups.flatMap((group) => group.items).find(({ path }) => path === pathname);
   if (item) return item.label;
-  if (pathname === "/websites" || pathname === "/clients") return "Projects & Team";
   return "Workspace";
 }

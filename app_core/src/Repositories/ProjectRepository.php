@@ -15,7 +15,7 @@ final class ProjectRepository extends TenantRepository
     public function listAll(): array
     {
         $rows = $this->fetchAllScoped(
-            'SELECT id, workspace_id, domain, name, industry_tag, cms, business_category,
+            'SELECT id, workspace_id, client_id, domain, name, industry_tag, cms, business_category,
                     primary_country, preferred_locale, target_location_code, target_language_code,
                     target_locations_json, target_search_engines_json, status, seo_score,
                     last_audit_at, gsc_property_uri, share_token, created_at
@@ -33,7 +33,7 @@ final class ProjectRepository extends TenantRepository
     public function findOrFail(string $projectId): array
     {
         $row = $this->fetchOneScoped(
-            'SELECT id, workspace_id, domain, name, industry_tag, cms, business_category,
+            'SELECT id, workspace_id, client_id, domain, name, industry_tag, cms, business_category,
                     primary_country, preferred_locale, target_location_code, target_language_code,
                     target_locations_json, target_search_engines_json, status, seo_score,
                     last_audit_at, gsc_property_uri, share_token, created_at
@@ -69,12 +69,12 @@ final class ProjectRepository extends TenantRepository
 
         $stmt = $this->pdo->prepare(
             'INSERT INTO projects (
-                id, workspace_id, domain, name, industry_tag, cms, business_category,
+                id, workspace_id, client_id, domain, name, industry_tag, cms, business_category,
                 primary_country, preferred_locale, target_location_code, target_language_code,
                 target_locations_json, target_search_engines_json, status,
                 gsc_property_uri, share_token, created_at
             ) VALUES (
-                :id, :workspace_id, :domain, :name, :industry_tag, :cms, :business_category,
+                :id, :workspace_id, :client_id, :domain, :name, :industry_tag, :cms, :business_category,
                 :primary_country, :preferred_locale, :target_location_code, :target_language_code,
                 :target_locations_json, :target_search_engines_json, :status,
                 :gsc_property_uri, :share_token, :created_at
@@ -83,6 +83,7 @@ final class ProjectRepository extends TenantRepository
         $stmt->execute([
             'id' => $id,
             'workspace_id' => $this->workspaceId(),
+            'client_id' => $this->resolveClientId($input['clientId'] ?? null),
             'domain' => $domain,
             'name' => $input['name'],
             'industry_tag' => $input['industryTag'] ?? 'general',
@@ -187,7 +188,9 @@ final class ProjectRepository extends TenantRepository
         return [
             'id' => (string) $row['id'],
             'workspaceId' => (string) $row['workspace_id'],
+            'clientId' => isset($row['client_id']) && $row['client_id'] !== null && $row['client_id'] !== '' ? (string) $row['client_id'] : null,
             'domain' => (string) $row['domain'],
+            'competitors' => $this->competitorsFor((string) $row['id']),
             'name' => (string) $row['name'],
             'industryTag' => (string) $row['industry_tag'],
             'cms' => $row['cms'] !== null ? (string) $row['cms'] : null,
@@ -205,5 +208,52 @@ final class ProjectRepository extends TenantRepository
             'shareToken' => $row['share_token'] !== null ? (string) $row['share_token'] : null,
             'createdAt' => (string) $row['created_at'],
         ];
+    }
+
+    private function resolveClientId(mixed $clientId): ?string
+    {
+        if (is_string($clientId) && Uuid::isValid($clientId)) {
+            $row = $this->fetchOneScoped(
+                'SELECT id FROM clients WHERE id = :id AND workspace_id = :workspace_id LIMIT 1',
+                ['id' => $clientId]
+            );
+            if ($row === null) {
+                throw new HttpException(404, 'client_not_found', 'Client not found.');
+            }
+            return $clientId;
+        }
+        try {
+            $fallback = $this->fetchOneScoped(
+                'SELECT id FROM clients WHERE workspace_id = :workspace_id ORDER BY created_at ASC LIMIT 1',
+                []
+            );
+        } catch (\Throwable) {
+            return null;
+        }
+        return is_array($fallback) ? (string) $fallback['id'] : null;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function competitorsFor(string $projectId): array
+    {
+        try {
+            $rows = $this->fetchAllScoped(
+                'SELECT id, name, domain, priority FROM competitors
+                 WHERE workspace_id = :workspace_id AND project_id = :project_id
+                 ORDER BY name ASC',
+                ['project_id' => $projectId]
+            );
+        } catch (\Throwable) {
+            return [];
+        }
+        return array_map(static fn (array $row): array => [
+            'id' => (string) $row['id'],
+            'name' => (string) $row['name'],
+            'domain' => (string) $row['domain'],
+            'priority' => (string) $row['priority'],
+            'backlinks' => [],
+        ], $rows);
     }
 }

@@ -138,6 +138,13 @@ export function AppShell() {
               <input aria-label="Active workspace" readOnly value={workspace.workspace?.name ?? "Workspace"} />
             </label>
             <label>
+              <span>Client</span>
+              <select aria-label="Active client" disabled={workspace.status === "loading" || !workspace.clients.length} onChange={(event) => workspace.setClientId(event.target.value)} value={workspace.clientId}>
+                {!workspace.clients.length ? <option value="">No clients</option> : null}
+                {workspace.clients.map((/** @type {any} */ client) => <option key={client.id} value={client.id}>{client.companyName}</option>)}
+              </select>
+            </label>
+            <label>
               <span>Project</span>
               <select aria-label="Active project" disabled={workspace.status === "loading" || !workspace.projects.length} onChange={(event) => workspace.setProjectId(event.target.value)} value={workspace.projectId}>
                 {!workspace.projects.length ? <option value="">No projects</option> : null}
