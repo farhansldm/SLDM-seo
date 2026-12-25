@@ -16,6 +16,7 @@ use App\Controllers\DeliveryController;
 use App\Controllers\ProjectController;
 use App\Controllers\TelemetryController;
 use App\Core\Crypto;
+use App\Crawler\BrowserRenderer;
 use App\Crawler\DomAnalyzer;
 use App\Crawler\SafeHttpClient;
 use App\LearningAgent\EmbeddingClient;
@@ -26,6 +27,7 @@ use App\Telemetry\DataForSeoClient;
 use App\Telemetry\KdCalculator;
 use App\Telemetry\PsiClient;
 use App\Telemetry\SerpGapAnalyzer;
+use App\Telemetry\SiteKeywordIdeas;
 use PDO;
 
 final class AppFactory
@@ -90,7 +92,8 @@ final class AppFactory
             is_callable($transports['psi'] ?? null) ? $transports['psi'] : null
         );
         $gapAnalyzer = new SerpGapAnalyzer($safeHttp, new DomAnalyzer(), $dataForSeo);
-        $telemetry = new TelemetryController($pdo, $dataForSeo, $psiClient, $gapAnalyzer);
+        $siteIdeas = new SiteKeywordIdeas($pdo, $safeHttp, new DomAnalyzer(), new BrowserRenderer($safeHttp));
+        $telemetry = new TelemetryController($pdo, $dataForSeo, $psiClient, $gapAnalyzer, $siteIdeas);
 
         // Phase 5 Self-Learning SEO Agent (RuleRetriever + PreFlightCritic + SeoAgent)
         $llmCfg = is_array($config['llm'] ?? null) ? $config['llm'] : [];
@@ -215,7 +218,7 @@ final class AppFactory
         $router->get('/tasks', [$delivery, 'listTasks'], $authOnly);
         $router->post('/tasks', [$delivery, 'createTask'], $leadOrAdmin);
         $router->get('/tasks/{taskId}', [$delivery, 'showTask'], $authOnly);
-        $router->patch('/tasks/{taskId}', [$delivery, 'updateTask'], $leadOrAdmin);
+        $router->patch('/tasks/{taskId}', [$delivery, 'updateTask'], $authOnly);
         $router->delete('/tasks/{taskId}', [$delivery, 'deleteTask'], $leadOrAdmin);
         $router->post('/tasks/{taskId}/comments', [$delivery, 'addComment'], $authOnly);
         $router->post('/tasks/{taskId}/attachments', [$delivery, 'addAttachment'], $authOnly);
@@ -232,7 +235,7 @@ final class AppFactory
         $router->get('/ai/workflows', [$delivery, 'aiWorkflows'], $authOnly);
         $router->get('/ai/history', [$delivery, 'aiHistory'], $authOnly);
         $router->post('/ai/generate', [$delivery, 'aiGenerate'], $authOnly);
-        $router->patch('/ai/history/{requestId}/review', [$delivery, 'aiReview'], $authOnly);
+        $router->patch('/ai/history/{requestId}/review', [$delivery, 'aiReview'], $leadOrAdmin);
         $router->post('/projects/{projectId}/share-token', [$delivery, 'rotateShareToken'], $leadOrAdmin);
         $router->delete('/projects/{projectId}/share-token', [$delivery, 'revokeShareToken'], $leadOrAdmin);
         $router->post('/projects/{projectId}/gsc-connect', [$delivery, 'connectGsc'], $leadOrAdmin);

@@ -1,4 +1,4 @@
-# SLDM SEO Operations Platform
+# LemonBoard — SEO Operations Platform
 
 Enterprise cPanel-native SEO operations, technical audit, telemetry, and self-learning AI agent platform built with **Apache + PHP 8.2+ (PDO / MySQL 8.0 / MariaDB 10.6+) + cPanel Cron** and a **React + TypeScript + Vite SPA**.
 

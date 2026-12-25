@@ -75,7 +75,11 @@ final class ClientRepository extends TenantRepository
              FROM clients WHERE workspace_id = :workspace_id
              ORDER BY company_name ASC'
         );
-        return array_map(fn (array $row): array => $this->formatClient($row), $rows);
+        $projectsByClient = $this->projectsByClient();
+        return array_map(
+            fn (array $row): array => $this->formatClient($row, $projectsByClient[(string) $row['id']] ?? []),
+            $rows
+        );
     }
 
     /**
@@ -456,9 +460,10 @@ final class ClientRepository extends TenantRepository
 
     /**
      * @param array<string, mixed> $row
+     * @param list<array<string, mixed>>|null $preloadedWebsites
      * @return array<string, mixed>
      */
-    private function formatClient(array $row): array
+    private function formatClient(array $row, ?array $preloadedWebsites = null): array
     {
         $clientId = (string) $row['id'];
         $contacts = $this->fetchAllScoped(
@@ -482,7 +487,7 @@ final class ClientRepository extends TenantRepository
              ORDER BY u.full_name ASC',
             ['client_id' => $clientId]
         );
-        $websites = $this->websitesWithoutEnsure($clientId);
+        $websites = $preloadedWebsites ?? $this->websitesWithoutEnsure($clientId);
         $scores = array_values(array_filter(array_map(
             static fn (array $site): ?int => isset($site['seoScore']) && $site['seoScore'] !== null ? (int) $site['seoScore'] : null,
             $websites
@@ -521,6 +526,24 @@ final class ClientRepository extends TenantRepository
             ], $assignments),
             'websites' => $websites,
         ];
+    }
+
+    /**
+     * Batch-loads all workspace projects once grouped by client_id to avoid N+1 queries.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function projectsByClient(): array
+    {
+        $repo = new ProjectRepository($this->pdo, $this->context);
+        $grouped = [];
+        foreach ($repo->listAll() as $project) {
+            $cid = (string) ($project['clientId'] ?? '');
+            if ($cid !== '') {
+                $grouped[$cid][] = $project;
+            }
+        }
+        return $grouped;
     }
 
     /**

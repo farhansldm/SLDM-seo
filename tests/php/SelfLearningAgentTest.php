@@ -150,6 +150,29 @@ final class SelfLearningAgentTest extends TestCase
         $this->assertTrue($goodReport['passed']);
         $this->assertSame(100, $goodReport['score']);
 
+        // Verify strengthened critic catches internal name leak, meta/JSON-LD mismatch, ellipsis, and wrong URL host
+        $leakyCtx = $serpContext + [
+            'publicDomain' => 'rrcw.com.au',
+            'targetUrl' => 'https://rrcw.com.au/ceramic-coating',
+            'internalNames' => ['Secret Internal Agency Account'],
+        ];
+        $leakyDraft = $goodDraft;
+        $leakyDraft['metaDescription'] = 'Complete ceramic coating for Secret Internal Agency Account with 9H protection and warranty...';
+        $leakyDraft['jsonLd'] = [
+            '@context' => 'https://schema.org',
+            '@type' => 'Service',
+            'name' => 'Ceramic Coating',
+            'description' => 'Different mismatched description.',
+            'url' => 'https://wrong-domain.example/ceramic-coating',
+        ];
+        $leakyReport = $critic->validate($leakyCtx, $leakyDraft);
+        $this->assertFalse($leakyReport['passed']);
+        $leakyMessages = implode(' | ', array_column($leakyReport['failures'], 'message'));
+        $this->assertStringContainsString('Internal client/project name', $leakyMessages);
+        $this->assertStringContainsString('truncated with ellipsis', $leakyMessages);
+        $this->assertStringContainsString('jsonLd.description must match metaDescription', $leakyMessages);
+        $this->assertStringContainsString('does not match verified target URL host', $leakyMessages);
+
         $llmCalls = 0;
         $capturedFailures = [];
         $this->llmTransport = static function (string $prompt, int $attempt, array $failures) use (&$llmCalls, &$capturedFailures, $badDraft, $goodDraft): array {

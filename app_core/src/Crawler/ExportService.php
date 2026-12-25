@@ -283,8 +283,8 @@ HTML;
      */
     private function renderPdfReport(array $run, array $pages): string
     {
-        $lines = [
-            'SLDM Technical SEO Audit Report',
+        $allLines = [
+            'LemonBoard Technical SEO Audit Report',
             sprintf('Project: %s (%s)', (string) ($run['project_name'] ?? ''), (string) ($run['domain'] ?? '')),
             sprintf('Completed UTC: %s', (string) ($run['completed_at'] ?? $run['created_at'] ?? '')),
             sprintf(
@@ -299,36 +299,54 @@ HTML;
                 (int) ($run['issues_medium'] ?? 0),
                 (int) ($run['issues_low'] ?? 0)
             ),
-            str_repeat('-', 78),
+            str_repeat('-', 84),
         ];
 
-        foreach (array_slice($pages, 0, 28) as $p) {
-            $lines[] = sprintf(
-                '[%d] %s (Title %dpx | Meta %dpx | %d words)',
+        foreach ($pages as $p) {
+            $url = (string) ($p['url'] ?? '');
+            $metaLine = sprintf(
+                '  HTTP %d | Title %dpx | Meta %dpx | %d words',
                 (int) ($p['status_code'] ?? 0),
-                substr((string) ($p['url'] ?? ''), 0, 58),
                 (int) ($p['title_pixel_width'] ?? 0),
                 (int) ($p['meta_pixel_width'] ?? 0),
                 (int) ($p['word_count'] ?? 0)
             );
+            $allLines[] = strlen($url) > 84 ? substr($url, 0, 81) . '...' : $url;
+            $allLines[] = $metaLine;
         }
 
-        $streamLines = ["BT\n/F1 10 Tf\n48 760 Td\n14 TL"];
-        foreach ($lines as $idx => $line) {
-            $escaped = strtr($line, ['\\' => '\\\\', '(' => '\\(', ')' => '\\)']);
-            $escaped = preg_replace('/[^\x20-\x7E]/', '?', $escaped) ?? '';
-            $streamLines[] = ($idx === 0 ? "({$escaped}) Tj" : "T* ({$escaped}) Tj");
+        // Paginate cleanly across PDF pages (44 lines per page, font 10pt, leading 14pt)
+        $chunks = array_chunk($allLines, 44);
+        if ($chunks === []) {
+            $chunks = [['LemonBoard Technical SEO Audit Report']];
         }
-        $streamLines[] = 'ET';
-        $stream = implode("\n", $streamLines);
 
-        $objects = [
-            1 => "<< /Type /Catalog /Pages 2 0 R >>",
-            2 => "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            3 => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-            4 => "<< /Length " . strlen($stream) . " >>\nstream\n{$stream}\nendstream",
-            5 => "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        ];
+        $objects = [];
+        $pageObjNums = [];
+        $nextObj = 4; // 1=Catalog, 2=Pages, 3=Font
+        foreach ($chunks as $chunk) {
+            $contentObjNum = $nextObj++;
+            $pageObjNum = $nextObj++;
+            $pageObjNums[] = $pageObjNum;
+
+            $streamLines = ["BT\n/F1 10 Tf\n44 756 Td\n14 TL"];
+            foreach ($chunk as $idx => $line) {
+                $safe = preg_replace('/[^\x20-\x7E]/', '?', $line) ?? '';
+                $escaped = strtr($safe, ['\\' => '\\\\', '(' => '\\(', ')' => '\\)']);
+                $streamLines[] = ($idx === 0 ? "({$escaped}) Tj" : "T* ({$escaped}) Tj");
+            }
+            $streamLines[] = 'ET';
+            $stream = implode("\n", $streamLines);
+
+            $objects[$contentObjNum] = "<< /Length " . strlen($stream) . " >>\nstream\n{$stream}\nendstream";
+            $objects[$pageObjNum] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {$contentObjNum} 0 R /Resources << /Font << /F1 3 0 R >> >> >>";
+        }
+
+        $kids = implode(' ', array_map(static fn (int $n): string => "{$n} 0 R", $pageObjNums));
+        $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+        $objects[2] = "<< /Type /Pages /Kids [{$kids}] /Count " . count($pageObjNums) . ' >>';
+        $objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+        ksort($objects);
 
         $pdf = "%PDF-1.4\n";
         $offsets = [0];
@@ -338,8 +356,8 @@ HTML;
         }
         $xrefOffset = strlen($pdf);
         $pdf .= "xref\n0 " . (count($objects) + 1) . "\n0000000000 65535 f \n";
-        foreach ($objects as $num => $_) {
-            $pdf .= sprintf("%010d 00000 n \n", $offsets[$num]);
+        for ($i = 1; $i <= count($objects); $i++) {
+            $pdf .= sprintf("%010d 00000 n \n", $offsets[$i]);
         }
         $pdf .= "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n{$xrefOffset}\n%%EOF\n";
 

@@ -200,7 +200,8 @@ final class DeliveryController
 
     public function listReports(Request $request, array $params, mixed $context): Response
     {
-        return Response::ok($this->repo($context)->listReports());
+        $clientId = trim((string) $request->query('clientId', ''));
+        return Response::ok($this->repo($context)->listReports($clientId !== '' ? $clientId : null));
     }
 
     public function showReport(Request $request, array $params, mixed $context): Response

@@ -114,7 +114,7 @@ final class SiteKeywordIdeas
         $phrases = [];
         foreach ($pages->fetchAll() as $page) {
             if ((int) ($page['word_count'] ?? 0) < 40) {
-                return [];
+                continue;
             }
             foreach (['title', 'h1', 'meta_description'] as $field) {
                 if (!empty($page[$field])) {

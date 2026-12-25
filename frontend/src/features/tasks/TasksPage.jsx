@@ -115,6 +115,8 @@ export function TasksPage() {
     if (canManage) setAlerts((await fetchAlerts()).alerts);
   }
 
+  const deepLinkTaskId = searchParams.get("task");
+
   useEffect(() => {
     let active = true;
     const timeout = window.setTimeout(async () => {
@@ -124,14 +126,6 @@ export function TasksPage() {
         const taskData = isSpecialist ? await fetchMyTasks() : await fetchTasks();
         if (!active) return;
         setTasks(taskData.tasks ?? []);
-        const deepLink = searchParams.get("task");
-        if (deepLink) {
-          const detail = await fetchTask(deepLink);
-          if (active) {
-            setSelected(detail.task);
-            setAssigneeId(detail.task.assignedTo ?? "");
-          }
-        }
       } catch (requestError) {
         if (active) setError(requestError instanceof Error ? requestError.message : "Failed to load tasks");
       } finally {
@@ -139,7 +133,23 @@ export function TasksPage() {
       }
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [isSpecialist, searchParams]);
+  }, [isSpecialist]);
+
+  useEffect(() => {
+    if (!deepLinkTaskId) return undefined;
+    let active = true;
+    fetchTask(deepLinkTaskId)
+      .then((detail) => {
+        if (active) {
+          setSelected(detail.task);
+          setAssigneeId(detail.task.assignedTo ?? "");
+        }
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError instanceof Error ? requestError.message : "Failed to load task");
+      });
+    return () => { active = false; };
+  }, [deepLinkTaskId]);
 
   const openTaskId = selected?.id;
   useEffect(() => {

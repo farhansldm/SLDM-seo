@@ -135,6 +135,87 @@ final class DeliveryApiTest extends TestCase
         $this->assertSame([], $after->payload()['data']['keywords']);
     }
 
+    public function testGscFallbackReportTargetingCsvInjectionTaskRbacAndKeywordDupGuard(): void
+    {
+        $now = gmdate('Y-m-d H:i:s');
+        $analystId = '99999999-9999-4999-8999-999999999999';
+        $secondProjectId = '88888888-8888-4888-8888-888888888888';
+
+        $this->pdo->prepare('INSERT INTO users (id, email, password_hash, full_name, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)')
+            ->execute([$analystId, 'analyst@sldm.com', password_hash('AnalystPass123!', PASSWORD_BCRYPT, ['cost' => 4]), 'Analyst User', $now]);
+        $this->pdo->prepare('INSERT INTO workspace_members (workspace_id, user_id, role, created_at) VALUES (?, ?, ?, ?)')
+            ->execute([$this->workspaceId, $analystId, 'analyst', $now]);
+        $this->pdo->prepare('INSERT INTO projects (id, workspace_id, domain, name, industry_tag, status, seo_score, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$secondProjectId, $this->workspaceId, 'second.com.au', 'Second Site', 'saas', 'active', 94, $now]);
+        $this->pdo->prepare('INSERT INTO audit_runs (id, workspace_id, project_id, issues_critical, issues_resolved, health_score, created_at) VALUES (?, ?, ?, 1, 7, 94, ?)')
+            ->execute(['77777777-7777-4777-8777-777777777777', $this->workspaceId, $secondProjectId, $now]);
+        $this->pdo->prepare(
+            'INSERT INTO gsc_page_query_snapshots (id, workspace_id, project_id, snapshot_date, page_url, page_url_hash, query_text, query_hash, clicks, impressions, ctr, avg_position, source, synced_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 42, 420, 0.1, 3.5, ?, ?)'
+        )->execute(['66666666-6666-4666-8666-666666666666', $this->workspaceId, $secondProjectId, '2026-12-20', 'https://second.com.au/', hash('sha256', 'https://second.com.au/'), 'seo audit', hash('sha256', 'seo audit'), 'gsc_api', $now]);
+
+        $leadToken = $this->login();
+        $analystToken = (string) $this->dispatch('POST', '/auth/login', [
+            'email' => 'analyst@sldm.com',
+            'password' => 'AnalystPass123!',
+        ])->payload()['data']['accessToken'];
+
+        // 1. Live GSC snapshots populate seoDashboard() even when page_metrics CSV is empty
+        $dash = $this->dispatch('GET', '/websites/' . $secondProjectId . '/seo-dashboard', [], $leadToken);
+        $this->assertSame(200, $dash->status());
+        $this->assertSame(42, $dash->payload()['data']['kpis']['clicks']);
+        $this->assertSame(420, $dash->payload()['data']['kpis']['impressions']);
+        $this->assertSame(42, $dash->payload()['data']['kpis']['organicTraffic']);
+        $this->assertSame('gsc_api', $dash->payload()['data']['freshness']['source']);
+
+        // 2. createReport honors websiteId and pulls audit_runs.issues_resolved
+        $rep = $this->dispatch('POST', '/reports', [
+            'websiteId' => $secondProjectId,
+            'title' => 'Second Site Report',
+            'periodStart' => '2026-12-01',
+            'periodEnd' => '2026-12-24',
+        ], $leadToken);
+        $this->assertSame(201, $rep->status());
+        $this->assertStringContainsString('second.com.au', (string) $rep->payload()['data']['report']['summary']);
+        $this->assertSame(7, $rep->payload()['data']['report']['reportData']['technicalHealth']['resolvedIssues']);
+        $this->assertSame(42, $rep->payload()['data']['report']['reportData']['performance']['clicks']);
+
+        // 3. Duplicate keyword on PATCH returns 409; CSV export neutralizes formulas
+        $k1 = $this->dispatch('POST', '/websites/' . $secondProjectId . '/keywords', ['keyword' => 'alpha term'], $leadToken);
+        $k2 = $this->dispatch('POST', '/websites/' . $secondProjectId . '/keywords', ['keyword' => '=SUM(A1:A2)'], $leadToken);
+        $this->assertSame(201, $k1->status());
+        $this->assertSame(201, $k2->status());
+        $dupPatch = $this->dispatch('PATCH', '/keywords/' . $k2->payload()['data']['keyword']['id'], ['keyword' => 'alpha term'], $leadToken);
+        $this->assertSame(409, $dupPatch->status());
+        $csv = $this->dispatch('GET', '/websites/' . $secondProjectId . '/keywords/export', [], $leadToken);
+        $this->assertStringContainsString("'=SUM(A1:A2)", (string) $csv->rawBody());
+
+        // 4. Competitor upsert updates priority cleanly
+        $c1 = $this->dispatch('POST', '/websites/' . $secondProjectId . '/competitors', ['name' => 'Rival A', 'domain' => 'https://rival.com.au/page', 'priority' => 'low'], $leadToken);
+        $c2 = $this->dispatch('POST', '/websites/' . $secondProjectId . '/competitors', ['name' => 'Rival Updated', 'domain' => 'rival.com.au', 'priority' => 'high'], $leadToken);
+        $this->assertSame($c1->payload()['data']['competitor']['id'], $c2->payload()['data']['competitor']['id']);
+        $this->assertSame('high', $c2->payload()['data']['competitor']['priority']);
+
+        // 5. Task RBAC & empty-title guard
+        $assignedTask = $this->dispatch('POST', '/tasks', [
+            'title' => 'Fix canonical',
+            'websiteId' => $secondProjectId,
+            'assignedTo' => $analystId,
+        ], $leadToken);
+        $otherTask = $this->dispatch('POST', '/tasks', [
+            'title' => 'Lead only task',
+            'websiteId' => $secondProjectId,
+            'assignedTo' => $this->userId,
+        ], $leadToken);
+        $assignedId = $assignedTask->payload()['data']['task']['id'];
+        $otherId = $otherTask->payload()['data']['task']['id'];
+
+        $this->assertSame(200, $this->dispatch('PATCH', '/tasks/' . $assignedId, ['status' => 'in_progress'], $analystToken)->status());
+        $this->assertSame(403, $this->dispatch('PATCH', '/tasks/' . $assignedId, ['title' => 'Hijacked'], $analystToken)->status());
+        $this->assertSame(403, $this->dispatch('PATCH', '/tasks/' . $otherId, ['status' => 'done'], $analystToken)->status());
+        $this->assertSame(422, $this->dispatch('PATCH', '/tasks/' . $assignedId, ['title' => '   '], $leadToken)->status());
+    }
+
     private function login(): string
     {
         $res = $this->dispatch('POST', '/auth/login', [
@@ -186,6 +267,7 @@ final class DeliveryApiTest extends TestCase
         $this->pdo->exec('CREATE TABLE client_reports (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NULL, title TEXT NOT NULL, status TEXT NOT NULL, period_start TEXT NOT NULL, period_end TEXT NOT NULL, summary TEXT NOT NULL, report_data_json TEXT NOT NULL, pdf_blob BLOB NULL, approved_at TEXT NULL, created_by TEXT NULL, created_at TEXT NOT NULL)');
         $this->pdo->exec('CREATE TABLE ai_research_drafts (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NULL, request_type TEXT NOT NULL, instructions TEXT NOT NULL, output_text TEXT NOT NULL, status TEXT NOT NULL, review_status TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, duration_ms INTEGER NOT NULL, created_at TEXT NOT NULL)');
         $this->pdo->exec('CREATE TABLE crawled_pages (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, url TEXT NOT NULL, title TEXT NULL, h1 TEXT NULL)');
-        $this->pdo->exec('CREATE TABLE audit_runs (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, issues_critical INTEGER NOT NULL DEFAULT 0, health_score INTEGER NULL, created_at TEXT NOT NULL)');
+        $this->pdo->exec('CREATE TABLE audit_runs (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, issues_critical INTEGER NOT NULL DEFAULT 0, issues_resolved INTEGER NOT NULL DEFAULT 0, health_score INTEGER NULL, created_at TEXT NOT NULL)');
+        $this->pdo->exec('CREATE TABLE gsc_page_query_snapshots (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, snapshot_date TEXT NOT NULL, page_url TEXT NOT NULL, page_url_hash TEXT NOT NULL, query_text TEXT NOT NULL, query_hash TEXT NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, ctr REAL NOT NULL DEFAULT 0, avg_position REAL NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT "gsc_api", synced_at TEXT NOT NULL)');
     }
 }

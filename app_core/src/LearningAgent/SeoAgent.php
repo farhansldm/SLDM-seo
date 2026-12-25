@@ -51,9 +51,9 @@ final class SeoAgent
         $instructions = trim((string) ($input['instructions'] ?? ''));
 
         $projStmt = $this->pdo->prepare(
-            'SELECT id, domain, name, industry_tag, seo_score
-             FROM projects
-             WHERE id = :id AND workspace_id = :workspace_id
+            'SELECT p.id, p.domain, p.name, p.industry_tag, p.seo_score, p.client_id
+             FROM projects p
+             WHERE p.id = :id AND p.workspace_id = :workspace_id
              LIMIT 1'
         );
         $projStmt->execute(['id' => $projectId, 'workspace_id' => $context->workspaceId]);
@@ -62,13 +62,20 @@ final class SeoAgent
             throw new HttpException(404, 'project_not_found', 'Project not found in workspace.');
         }
 
+        $internalNames = array_values(array_filter(array_unique([
+            trim((string) ($project['name'] ?? '')),
+            $this->fetchClientCompanyName($context->workspaceId, (string) ($project['client_id'] ?? '')),
+        ]), static fn (string $v): bool => $v !== ''));
+
         $industryTag = (string) ($input['industryTag'] ?? $project['industry_tag'] ?? 'general');
         $serpContext = $this->assembleSerpContext(
             $context->workspaceId,
             $projectId,
             $primaryKeyword,
             $targetUrl,
-            is_array($input['serpContext'] ?? null) ? $input['serpContext'] : []
+            is_array($input['serpContext'] ?? null) ? $input['serpContext'] : [],
+            (string) ($project['domain'] ?? ''),
+            $internalNames
         );
 
         // Retrieve Top 5 active rules & Top 2 high-reward golden episodes
@@ -169,10 +176,28 @@ final class SeoAgent
         ];
     }
 
+    private function fetchClientCompanyName(string $workspaceId, string $clientId): string
+    {
+        if ($clientId === '') {
+            return '';
+        }
+        try {
+            $stmt = $this->pdo->prepare(
+                'SELECT company_name FROM clients WHERE id = :id AND workspace_id = :workspace_id LIMIT 1'
+            );
+            $stmt->execute(['id' => $clientId, 'workspace_id' => $workspaceId]);
+            $row = $stmt->fetch();
+            return is_array($row) ? trim((string) ($row['company_name'] ?? '')) : '';
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
     /**
      * Merges supplied $serpContext with workspace DB truth (keyword_metrics_cache + crawled_pages).
      *
      * @param array<string, mixed> $suppliedContext
+     * @param list<string> $internalNames
      * @return array<string, mixed>
      */
     private function assembleSerpContext(
@@ -180,10 +205,22 @@ final class SeoAgent
         string $projectId,
         string $primaryKeyword,
         ?string $targetUrl,
-        array $suppliedContext
+        array $suppliedContext,
+        string $projectDomain = '',
+        array $internalNames = []
     ): array {
         $ctx = $suppliedContext;
         $ctx['primaryKeyword'] = $primaryKeyword;
+        if ($targetUrl !== null && trim($targetUrl) !== '' && empty($ctx['targetUrl'])) {
+            $ctx['targetUrl'] = trim($targetUrl);
+        }
+        if ($projectDomain !== '' && empty($ctx['publicDomain'])) {
+            $ctx['publicDomain'] = $projectDomain;
+        }
+        if ($internalNames !== []) {
+            $existingInternal = is_array($ctx['internalNames'] ?? null) ? $ctx['internalNames'] : [];
+            $ctx['internalNames'] = array_values(array_unique(array_merge($existingInternal, $internalNames)));
+        }
 
         // Hydrate keywordMetrics from keyword_metrics_cache if missing
         if (empty($ctx['keywordMetrics']) && $primaryKeyword !== '') {
@@ -276,7 +313,7 @@ final class SeoAgent
             : '[]';
 
         return <<<PROMPT
-You are SLDM SEO Expert Agent generating strict JSON for a {$taskType} deliverable.
+You are LemonBoard SEO Expert Agent generating strict JSON for a {$taskType} deliverable.
 Public site: {$project['domain']} | Industry: {$project['industry_tag']}
 Primary Keyword: {$primaryKeyword}
 Target URL: {$targetUrl}
@@ -431,6 +468,7 @@ REPAIR;
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
         ]);
+        \App\Core\Tls::apply($ch);
         $raw = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $err = curl_error($ch);
@@ -454,8 +492,17 @@ REPAIR;
     private function parseStrictJsonDraft(string $text): array
     {
         $clean = trim($text);
-        $clean = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', $clean) ?? $clean;
-        $parsed = json_decode(trim($clean), true);
+        $clean = preg_replace('/^```(?:json)?\s*|\s*```$/mi', '', $clean) ?? $clean;
+        $clean = trim($clean);
+        $parsed = json_decode($clean, true);
+        if (!is_array($parsed)) {
+            // Gracefully extract outermost JSON object if the LLM wrapped JSON in prose
+            $first = strpos($clean, '{');
+            $last = strrpos($clean, '}');
+            if ($first !== false && $last !== false && $last > $first) {
+                $parsed = json_decode(substr($clean, $first, $last - $first + 1), true);
+            }
+        }
         if (!is_array($parsed)) {
             throw new HttpException(502, 'llm_invalid_json', 'LLM did not return a valid JSON object draft.');
         }

@@ -5,15 +5,45 @@ declare(strict_types=1);
 namespace App\Crawler;
 
 /**
- * Renders a public page in a local headless browser so client-side HTML can be audited.
- * Returns null when no browser is installed or the render fails.
+ * Renders a public HTTPS SPA page in a local headless browser when explicitly enabled
+ * via SLDM_ENABLE_BROWSER_RENDER=1. Disabled by default for shared cPanel hosting and
+ * guarded against SSRF via SafeHttpClient pre-validation and Chromium host-resolver pinning.
  */
 final class BrowserRenderer
 {
+    public function __construct(
+        private readonly SafeHttpClient $http = new SafeHttpClient(),
+        private readonly bool $enabled = false,
+    ) {
+    }
+
+    public static function isEnabledFromEnv(): bool
+    {
+        $flag = strtolower(trim((string) getenv('SLDM_ENABLE_BROWSER_RENDER')));
+        return in_array($flag, ['1', 'true', 'yes', 'on'], true);
+    }
+
     public function render(string $url): ?string
     {
+        if (!$this->enabled && !self::isEnabledFromEnv()) {
+            return null;
+        }
+
         $binary = $this->binary();
         if ($binary === null || !preg_match('#^https://#i', $url)) {
+            return null;
+        }
+
+        try {
+            $parsed = $this->http->validateUrl($url);
+            $safeIps = $this->http->resolveSafeIps($parsed['host']);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $pinnedHost = $parsed['host'];
+        $pinnedIp = $safeIps[0];
+        if (!preg_match('/^[a-z0-9.-]+$/i', $pinnedHost) || filter_var($pinnedIp, FILTER_VALIDATE_IP) === false) {
             return null;
         }
 
@@ -22,16 +52,22 @@ final class BrowserRenderer
             return null;
         }
 
+        // Pin target host to its pre-validated public IP and block all other DNS lookups
+        // so JavaScript or HTTP redirects cannot reach localhost, RFC1918, or metadata IPs.
         $command = [
             $binary,
             '--headless=new',
             '--disable-gpu',
             '--no-first-run',
             '--disable-extensions',
+            '--disable-background-networking',
+            '--disable-sync',
+            '--no-proxy-server',
+            '--host-resolver-rules=MAP * ~NOTFOUND, MAP ' . $pinnedHost . ' ' . $pinnedIp,
             '--user-data-dir=' . $profile,
-            '--virtual-time-budget=12000',
+            '--virtual-time-budget=8000',
             '--dump-dom',
-            $url,
+            $parsed['normalizedUrl'],
         ];
 
         $descriptor = [
@@ -49,9 +85,13 @@ final class BrowserRenderer
         stream_set_blocking($pipes[1], false);
         stream_set_blocking($pipes[2], false);
         $html = '';
-        $deadline = microtime(true) + 25;
+        $deadline = microtime(true) + 12;
         while (microtime(true) < $deadline) {
             $html .= (string) stream_get_contents($pipes[1]);
+            if (strlen($html) > SafeHttpClient::DEFAULT_MAX_BODY_BYTES) {
+                $html = '';
+                break;
+            }
             $status = proc_get_status($process);
             if (!$status['running']) {
                 $html .= (string) stream_get_contents($pipes[1]);

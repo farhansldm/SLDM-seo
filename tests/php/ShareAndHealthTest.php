@@ -59,6 +59,18 @@ final class ShareAndHealthTest extends TestCase
         $this->assertFalse($missing['found']);
         $this->assertSame(404, $missing['statusCode']);
         $this->assertStringContainsString('noindex, nofollow', $missing['html']);
+        $this->assertStringContainsString('LemonBoard', $ok['html']);
+
+        // Expired share token must return 404
+        $expiredToken = 'expiredsharetoken1234567890abcde';
+        $this->pdo->prepare(
+            "INSERT INTO projects (id, workspace_id, domain, name, status, seo_score, share_token, share_token_expires_at, created_at)
+             VALUES (?, ?, 'expired.com.au', 'Expired Site', 'active', 80, ?, ?, ?)"
+        )->execute(['55555555-5555-4555-8555-5555555555e9', $wsId, $expiredToken, gmdate('Y-m-d H:i:s', time() - 3600), $now]);
+        $expired = $renderer->renderAuditShareHtml($expiredToken, $template, 'https://seo.example.com');
+        $this->assertFalse($expired['found']);
+        $this->assertSame(404, $expired['statusCode']);
+        $this->assertStringContainsString('noindex, nofollow', $expired['html']);
     }
 
     public function testHealthServiceDetectsFreshStaleAndMissingCronHeartbeats(): void
@@ -120,7 +132,7 @@ final class ShareAndHealthTest extends TestCase
     private function createSchema(PDO $pdo): void
     {
         $pdo->exec('CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, default_country_code TEXT NOT NULL DEFAULT "AU", default_location_code INTEGER NOT NULL DEFAULT 2036, created_at TEXT NOT NULL)');
-        $pdo->exec("CREATE TABLE projects (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, client_id TEXT NULL, domain TEXT NOT NULL, name TEXT NOT NULL, industry_tag TEXT NOT NULL DEFAULT 'general', status TEXT NOT NULL DEFAULT 'active', seo_score INTEGER NULL, last_audit_at TEXT NULL, share_token TEXT NULL UNIQUE, created_at TEXT NOT NULL)");
+        $pdo->exec("CREATE TABLE projects (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, client_id TEXT NULL, domain TEXT NOT NULL, name TEXT NOT NULL, industry_tag TEXT NOT NULL DEFAULT 'general', status TEXT NOT NULL DEFAULT 'active', seo_score INTEGER NULL, last_audit_at TEXT NULL, share_token TEXT NULL UNIQUE, share_token_expires_at TEXT NULL, created_at TEXT NOT NULL)");
         $pdo->exec("CREATE TABLE audit_runs (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', health_score INTEGER NULL, total_pages INTEGER NOT NULL DEFAULT 0, pages_crawled INTEGER NOT NULL DEFAULT 0, issues_critical INTEGER NOT NULL DEFAULT 0, issues_high INTEGER NOT NULL DEFAULT 0, completed_at TEXT NULL, created_at TEXT NOT NULL)");
         $pdo->exec('CREATE TABLE system_heartbeats (service_key TEXT PRIMARY KEY, last_ran_at TEXT NOT NULL, meta_json TEXT NULL)');
     }

@@ -80,7 +80,11 @@ try {
     );
     $dom = new DomAnalyzer();
     $crawlWorker = new CrawlWorker($pdo, $queue, $http, $dom, $logger, new BrowserRenderer());
-    $crypto = new Crypto((string) ($appCfg['master_key'] ?? 'fallback-master-key-change-me'));
+    $masterKey = trim((string) ($appCfg['master_key'] ?? ''));
+    if ($masterKey === '') {
+        throw new RuntimeException('app.master_key must be configured in app_core/config/env.php.');
+    }
+    $crypto = new Crypto($masterKey);
     $gscClient = new GscClient(
         $pdo,
         $crypto,

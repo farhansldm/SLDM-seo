@@ -24,8 +24,40 @@ if (is_file($vendorAutoload)) {
 }
 
 $envFile = __DIR__ . '/config/env.php';
-$envFallback = __DIR__ . '/config/env.example.php';
-$config = is_file($envFile) ? require $envFile : require $envFallback;
+if (!is_file($envFile)) {
+    error_log('SLDM: missing app_core/config/env.php');
+    if (PHP_SAPI === 'cli') {
+        exit(1);
+    }
+    sldm_config_unavailable();
+}
+$config = require $envFile;
+
+function sldm_config_unavailable(): never
+{
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, "LemonBoard: service configuration incomplete. Check app_core/config/env.php.\n");
+        exit(1);
+    }
+    http_response_code(503);
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    echo '{"ok":false,"requestId":"startup","data":null,"error":{"code":"configuration_required","message":"Service configuration incomplete."}}';
+    exit(1);
+}
+
+if (($config['app']['env'] ?? 'production') === 'production') {
+    ini_set('display_errors', '0');
+    $secret = $config['auth']['jwt_secret'] ?? '';
+    $master = $config['app']['master_key'] ?? '';
+    if (!is_string($secret) || strlen($secret) < 32 || str_starts_with($secret, 'replace-with')
+        || !is_string($master) || strlen((string) base64_decode($master, true)) !== 32
+        || ($config['app']['debug'] ?? false) || !($config['auth']['cookie_secure'] ?? true)
+        || ($config['db']['password'] ?? '') === 'replace-with-strong-mysql-password') {
+        error_log('SLDM: check production settings and credentials.');
+        sldm_config_unavailable();
+    }
+}
 
 $GLOBALS['sldm_config'] = is_array($config) ? $config : [];
 

@@ -9,7 +9,7 @@ import { countryDefaultLocale, performanceDataLabel, searchEngineLabels } from "
 import { fetchSeoSummary } from "../seo-dashboard/seoDashboardApi.js";
 import { createCompetitor, createWebsite, deleteCompetitor, deleteWebsite, updateCompetitor, updateWebsite } from "./websiteApi.js";
 
-const emptyWebsite = { domain: "", cms: "WordPress", businessCategory: "", preferredLocale: "en-US", primaryCountry: "United States", targetLocations: "United States", targetSearchEngines: ["google"], status: "active", isMock: false };
+const emptyWebsite = { domain: "", cms: "WordPress", businessCategory: "", preferredLocale: "en-AU", primaryCountry: "Australia", targetLocations: "Australia", targetSearchEngines: ["google"], status: "active", isMock: false };
 const emptyCompetitor = { domain: "", name: "", priority: "medium", source: "manual" };
 const websiteTabs = [{ value: "overview", label: "Overview", icon: BarChart3 }, { value: "settings", label: "Settings", icon: Settings2 }, { value: "competitors", label: "Competitors", icon: Radar }];
 

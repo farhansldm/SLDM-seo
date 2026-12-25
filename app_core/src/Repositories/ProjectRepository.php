@@ -23,8 +23,12 @@ final class ProjectRepository extends TenantRepository
              WHERE workspace_id = :workspace_id
              ORDER BY created_at DESC, name ASC'
         );
+        $competitorsByProject = $this->allCompetitorsByProject();
 
-        return array_map([$this, 'formatRow'], $rows);
+        return array_map(
+            fn (array $row): array => $this->formatRow($row, $competitorsByProject[(string) $row['id']] ?? []),
+            $rows
+        );
     }
 
     /**
@@ -174,9 +178,10 @@ final class ProjectRepository extends TenantRepository
 
     /**
      * @param array<string, mixed> $row
+     * @param list<array<string, mixed>>|null $preloadedCompetitors
      * @return array<string, mixed>
      */
-    private function formatRow(array $row): array
+    private function formatRow(array $row, ?array $preloadedCompetitors = null): array
     {
         $locations = is_string($row['target_locations_json'] ?? null)
             ? json_decode($row['target_locations_json'], true)
@@ -190,7 +195,7 @@ final class ProjectRepository extends TenantRepository
             'workspaceId' => (string) $row['workspace_id'],
             'clientId' => isset($row['client_id']) && $row['client_id'] !== null && $row['client_id'] !== '' ? (string) $row['client_id'] : null,
             'domain' => (string) $row['domain'],
-            'competitors' => $this->competitorsFor((string) $row['id']),
+            'competitors' => $preloadedCompetitors ?? $this->competitorsFor((string) $row['id']),
             'name' => (string) $row['name'],
             'industryTag' => (string) $row['industry_tag'],
             'cms' => $row['cms'] !== null ? (string) $row['cms'] : null,
@@ -231,6 +236,36 @@ final class ProjectRepository extends TenantRepository
             return null;
         }
         return is_array($fallback) ? (string) $fallback['id'] : null;
+    }
+
+    /**
+     * Batch-loads all workspace competitors once grouped by project_id to avoid N+1 queries.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function allCompetitorsByProject(): array
+    {
+        try {
+            $rows = $this->fetchAllScoped(
+                'SELECT id, project_id, name, domain, priority FROM competitors
+                 WHERE workspace_id = :workspace_id
+                 ORDER BY name ASC'
+            );
+        } catch (\Throwable) {
+            return [];
+        }
+        $grouped = [];
+        foreach ($rows as $row) {
+            $pid = (string) $row['project_id'];
+            $grouped[$pid][] = [
+                'id' => (string) $row['id'],
+                'name' => (string) $row['name'],
+                'domain' => (string) $row['domain'],
+                'priority' => (string) $row['priority'],
+                'backlinks' => [],
+            ];
+        }
+        return $grouped;
     }
 
     /**

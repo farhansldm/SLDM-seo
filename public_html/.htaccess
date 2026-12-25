@@ -1,6 +1,19 @@
 Options -Indexes
 RewriteEngine On
 
+# Forward bearer credentials to PHP-FPM on cPanel.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    <FilesMatch "^(index\.html|.*\.php)$">
+        Header always set Cache-Control "no-store"
+    </FilesMatch>
+</IfModule>
+
 # Block dotfiles and sensitive extensions
 RewriteRule (^|/)\.(?!well-known) - [F,L]
 RewriteRule \.(sql|log|md|json|lock|yml)$ - [F,L]

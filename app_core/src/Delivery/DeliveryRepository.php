@@ -13,6 +13,9 @@ use PDO;
 
 final class DeliveryRepository extends TenantRepository
 {
+    /** @var array<string, bool> */
+    private array $columnCache = [];
+
     public function __construct(
         PDO $pdo,
         WorkspaceContext $context,
@@ -44,9 +47,10 @@ final class DeliveryRepository extends TenantRepository
         }
         $sql .= ' ORDER BY keyword ASC';
         $rows = $this->fetchAllScoped($sql, $params);
+        $crawledPages = $this->latestCrawledPages($projectId);
         $keywords = [];
         foreach ($rows as $row) {
-            $keywords[] = $this->formatKeyword($row, $project);
+            $keywords[] = $this->formatKeyword($row, $project, $crawledPages);
         }
         $groups = $this->fetchAllScoped(
             'SELECT id, name FROM keyword_groups WHERE workspace_id = :workspace_id AND project_id = :project_id ORDER BY name ASC',
@@ -125,14 +129,25 @@ final class DeliveryRepository extends TenantRepository
             throw new HttpException(409, 'duplicate_keyword', 'That keyword is already tracked for this device and location.');
         }
 
+        $groupId = $this->nullableId($input['groupId'] ?? null);
+        if ($groupId !== null) {
+            $group = $this->fetchOneScoped(
+                'SELECT id FROM keyword_groups WHERE id = :id AND workspace_id = :workspace_id AND project_id = :project_id LIMIT 1',
+                ['id' => $groupId, 'project_id' => $projectId]
+            );
+            if ($group === null) {
+                throw new HttpException(422, 'invalid_group', 'Keyword group not found for this website.');
+            }
+        }
+
         $now = gmdate('Y-m-d H:i:s');
         $id = Uuid::v4();
         $stmt = $this->pdo->prepare(
             'INSERT INTO tracked_keywords (
-                id, workspace_id, project_id, keyword, search_volume, difficulty, cpc,
+                id, workspace_id, project_id, group_id, keyword, search_volume, difficulty, cpc,
                 intent, device, location, language_code, source, created_at
              ) VALUES (
-                :id, :workspace_id, :project_id, :keyword, :search_volume, :difficulty, :cpc,
+                :id, :workspace_id, :project_id, :group_id, :keyword, :search_volume, :difficulty, :cpc,
                 :intent, :device, :location, :language_code, :source, :created_at
              )'
         );
@@ -140,6 +155,7 @@ final class DeliveryRepository extends TenantRepository
             'id' => $id,
             'workspace_id' => $this->workspaceId(),
             'project_id' => $projectId,
+            'group_id' => $groupId,
             'keyword' => $keyword,
             'search_volume' => $this->nullableInt($input['searchVolume'] ?? null),
             'difficulty' => $this->nullableInt($input['difficulty'] ?? null),
@@ -162,20 +178,54 @@ final class DeliveryRepository extends TenantRepository
     public function updateKeyword(string $keywordId, array $input): array
     {
         $row = $this->requireKeyword($keywordId);
+        $newKeyword = array_key_exists('keyword', $input) ? $this->cleanKeyword((string) $input['keyword']) : (string) $row['keyword'];
+        $newDevice = $this->enum((string) ($input['device'] ?? $row['device']), ['desktop', 'mobile'], (string) $row['device']);
+        $newLocation = array_key_exists('location', $input) ? trim((string) $input['location']) : (string) $row['location'];
+
+        $dup = $this->fetchOneScoped(
+            'SELECT id FROM tracked_keywords
+             WHERE workspace_id = :workspace_id AND project_id = :project_id
+               AND keyword = :keyword AND device = :device AND location = :location
+               AND id <> :id
+             LIMIT 1',
+            [
+                'project_id' => (string) $row['project_id'],
+                'keyword' => $newKeyword,
+                'device' => $newDevice,
+                'location' => $newLocation,
+                'id' => $keywordId,
+            ]
+        );
+        if ($dup !== null) {
+            throw new HttpException(409, 'duplicate_keyword', 'That keyword is already tracked for this device and location.');
+        }
+
+        $groupId = array_key_exists('groupId', $input) ? $this->nullableId($input['groupId']) : ($row['group_id'] !== null ? (string) $row['group_id'] : null);
+        if ($groupId !== null) {
+            $group = $this->fetchOneScoped(
+                'SELECT id FROM keyword_groups WHERE id = :id AND workspace_id = :workspace_id AND project_id = :project_id LIMIT 1',
+                ['id' => $groupId, 'project_id' => (string) $row['project_id']]
+            );
+            if ($group === null) {
+                throw new HttpException(422, 'invalid_group', 'Keyword group not found for this website.');
+            }
+        }
+
         $stmt = $this->pdo->prepare(
             'UPDATE tracked_keywords
-             SET keyword = :keyword, search_volume = :search_volume, difficulty = :difficulty, cpc = :cpc,
+             SET group_id = :group_id, keyword = :keyword, search_volume = :search_volume, difficulty = :difficulty, cpc = :cpc,
                  intent = :intent, device = :device, location = :location, language_code = :language_code, source = :source
              WHERE id = :id AND workspace_id = :workspace_id'
         );
         $stmt->execute([
-            'keyword' => array_key_exists('keyword', $input) ? $this->cleanKeyword((string) $input['keyword']) : (string) $row['keyword'],
+            'group_id' => $groupId,
+            'keyword' => $newKeyword,
             'search_volume' => array_key_exists('searchVolume', $input) ? $this->nullableInt($input['searchVolume']) : $row['search_volume'],
             'difficulty' => array_key_exists('difficulty', $input) ? $this->nullableInt($input['difficulty']) : $row['difficulty'],
             'cpc' => array_key_exists('cpc', $input) ? $this->nullableNumber($input['cpc']) : $row['cpc'],
             'intent' => $this->enum((string) ($input['intent'] ?? $row['intent']), ['informational', 'commercial', 'transactional', 'navigational'], (string) $row['intent']),
-            'device' => $this->enum((string) ($input['device'] ?? $row['device']), ['desktop', 'mobile'], (string) $row['device']),
-            'location' => array_key_exists('location', $input) ? trim((string) $input['location']) : (string) $row['location'],
+            'device' => $newDevice,
+            'location' => $newLocation,
             'language_code' => substr(trim((string) ($input['language'] ?? $row['language_code'])) ?: 'en', 0, 10),
             'source' => substr(trim((string) ($input['source'] ?? $row['source'])) ?: 'manual', 0, 40),
             'id' => $keywordId,
@@ -349,6 +399,26 @@ final class DeliveryRepository extends TenantRepository
              ORDER BY metric_date ASC',
             ['project_id' => $projectId]
         );
+        $metricsSource = $metrics !== [] ? 'search_console' : '';
+        // Automatically link live Search Console API snapshots when CSV page_metrics have not been imported.
+        if ($metrics === []) {
+            try {
+                $gscRows = $this->fetchAllScoped(
+                    'SELECT snapshot_date AS metric_date, page_url AS url, clicks, impressions, ctr,
+                            avg_position AS average_position, clicks AS organic_traffic
+                     FROM gsc_page_query_snapshots
+                     WHERE workspace_id = :workspace_id AND project_id = :project_id
+                     ORDER BY snapshot_date ASC',
+                    ['project_id' => $projectId]
+                );
+                if ($gscRows !== []) {
+                    $metrics = $gscRows;
+                    $metricsSource = 'gsc_api';
+                }
+            } catch (\Throwable) {
+                $metrics = [];
+            }
+        }
         $clicks = 0;
         $impressions = 0;
         $traffic = 0;
@@ -448,14 +518,17 @@ final class DeliveryRepository extends TenantRepository
         }
 
         $openTasks = (int) $this->fetchOneScoped(
-            "SELECT COUNT(*) AS total FROM tasks WHERE workspace_id = :workspace_id AND status NOT IN ('done', 'cancelled')",
-            []
+            "SELECT COUNT(*) AS total FROM tasks
+             WHERE workspace_id = :workspace_id AND project_id = :project_id
+               AND status NOT IN ('done', 'cancelled')",
+            ['project_id' => $projectId]
         )['total'];
         $overdue = (int) $this->fetchOneScoped(
             "SELECT COUNT(*) AS total FROM tasks
-             WHERE workspace_id = :workspace_id AND status NOT IN ('done', 'cancelled')
+             WHERE workspace_id = :workspace_id AND project_id = :project_id
+               AND status NOT IN ('done', 'cancelled')
                AND deadline IS NOT NULL AND deadline < :now",
-            ['now' => gmdate('Y-m-d H:i:s')]
+            ['project_id' => $projectId, 'now' => gmdate('Y-m-d H:i:s')]
         )['total'];
         $backlinkCount = (int) $this->fetchOneScoped(
             'SELECT COUNT(*) AS total FROM backlinks WHERE workspace_id = :workspace_id AND project_id = :project_id',
@@ -526,7 +599,7 @@ final class DeliveryRepository extends TenantRepository
             'freshness' => [
                 'mode' => $hasLive ? 'live' : 'empty',
                 'lastUpdatedAt' => $liveReadings['auditedAt'] ?? $lastUpdated,
-                'source' => $metrics !== [] ? 'search_console' : ($liveReadings !== null ? 'live_crawl' : ($liveRankings > 0 ? 'rankings' : 'none')),
+                'source' => $metrics !== [] ? ($metricsSource !== '' ? $metricsSource : 'search_console') : ($liveReadings !== null ? 'live_crawl' : ($liveRankings > 0 ? 'rankings' : 'none')),
             ],
             'liveReadings' => $liveReadings,
             'trackedKeywordsCount' => count($keywordRows),
@@ -662,12 +735,17 @@ final class DeliveryRepository extends TenantRepository
         if ($cleanDomain === '' || trim($name) === '') {
             throw new HttpException(422, 'validation_error', 'Competitor name and domain are required.');
         }
+        $normalizedPriority = $this->enum($priority, ['high', 'medium', 'low'], 'medium');
         $existing = $this->fetchOneScoped(
             'SELECT id FROM competitors WHERE workspace_id = :workspace_id AND project_id = :project_id AND domain = :domain LIMIT 1',
             ['project_id' => $projectId, 'domain' => $cleanDomain]
         );
         if ($existing !== null) {
-            return ['competitor' => ['id' => (string) $existing['id'], 'name' => trim($name), 'domain' => $cleanDomain]];
+            $this->executeScoped(
+                'UPDATE competitors SET name = :name, priority = :priority WHERE id = :id AND workspace_id = :workspace_id',
+                ['id' => (string) $existing['id'], 'name' => substr(trim($name), 0, 150), 'priority' => $normalizedPriority]
+            );
+            return ['competitor' => ['id' => (string) $existing['id'], 'name' => trim($name), 'domain' => $cleanDomain, 'priority' => $normalizedPriority]];
         }
         $id = Uuid::v4();
         $stmt = $this->pdo->prepare(
@@ -680,11 +758,11 @@ final class DeliveryRepository extends TenantRepository
             'project_id' => $projectId,
             'name' => substr(trim($name), 0, 150),
             'domain' => substr($cleanDomain, 0, 255),
-            'priority' => $this->enum($priority, ['high', 'medium', 'low'], 'medium'),
+            'priority' => $normalizedPriority,
             'created_at' => gmdate('Y-m-d H:i:s'),
         ]);
 
-        return ['competitor' => ['id' => $id, 'name' => trim($name), 'domain' => $cleanDomain, 'priority' => $this->enum($priority, ['high', 'medium', 'low'], 'medium')]];
+        return ['competitor' => ['id' => $id, 'name' => trim($name), 'domain' => $cleanDomain, 'priority' => $normalizedPriority]];
     }
 
     /**
@@ -849,29 +927,68 @@ final class DeliveryRepository extends TenantRepository
     public function updateTask(string $taskId, array $input): array
     {
         $row = $this->requireTask($taskId);
+        $isLeadOrAdmin = in_array($this->context->role, ['admin', 'seo_lead'], true);
+        if (!$isLeadOrAdmin) {
+            if ((string) ($row['assigned_to'] ?? '') !== $this->userId()) {
+                throw new HttpException(403, 'forbidden', 'You can only update status on tasks assigned to you.');
+            }
+            $nonStatusKeys = array_diff(array_keys($input), ['status']);
+            if ($nonStatusKeys !== []) {
+                throw new HttpException(403, 'forbidden', 'Only an admin or SEO lead can edit task details.');
+            }
+        }
+
+        $title = (string) $row['title'];
+        if (array_key_exists('title', $input)) {
+            $title = trim((string) $input['title']);
+            if ($title === '') {
+                throw new HttpException(422, 'validation_error', 'Task title cannot be empty.');
+            }
+            $title = substr($title, 0, 180);
+        }
+
+        $projectId = $row['project_id'];
+        if (array_key_exists('projectId', $input) || array_key_exists('websiteId', $input)) {
+            $candidateProject = $this->nullableId($input['websiteId'] ?? $input['projectId'] ?? null);
+            if ($candidateProject !== null) {
+                $this->requireProject($candidateProject);
+            }
+            $projectId = $candidateProject;
+        }
+
         $assignee = array_key_exists('assignedTo', $input) ? $this->nullableId($input['assignedTo']) : $row['assigned_to'];
         if ($assignee !== null) {
             $this->requireMember($assignee);
         }
+        $deadline = array_key_exists('deadline', $input) ? $this->nullableDate($input['deadline']) : $row['deadline'];
+        $description = array_key_exists('description', $input) ? trim((string) $input['description']) : $row['description'];
+        $status = $this->enum((string) ($input['status'] ?? $row['status']), ['todo', 'in_progress', 'blocked', 'done', 'cancelled'], (string) $row['status']);
+
         $stmt = $this->pdo->prepare(
             'UPDATE tasks
-             SET title = :title, status = :status, priority = :priority, category = :category,
-                 assigned_to = :assigned_to, deadline = :deadline, updated_at = :updated_at
+             SET project_id = :project_id, title = :title, description = :description, status = :status,
+                 priority = :priority, category = :category, assigned_to = :assigned_to,
+                 deadline = :deadline, updated_at = :updated_at
              WHERE id = :id AND workspace_id = :workspace_id'
         );
         $stmt->execute([
-            'title' => array_key_exists('title', $input) ? substr(trim((string) $input['title']), 0, 180) : $row['title'],
-            'status' => $this->enum((string) ($input['status'] ?? $row['status']), ['todo', 'in_progress', 'blocked', 'done', 'cancelled'], (string) $row['status']),
+            'project_id' => $projectId,
+            'title' => $title,
+            'description' => $description,
+            'status' => $status,
             'priority' => $this->enum((string) ($input['priority'] ?? $row['priority']), ['low', 'medium', 'high', 'urgent'], (string) $row['priority']),
             'category' => substr((string) ($input['category'] ?? $row['category']), 0, 32),
             'assigned_to' => $assignee,
-            'deadline' => array_key_exists('deadline', $input) ? $this->nullableDate($input['deadline']) : $row['deadline'],
+            'deadline' => $deadline,
             'updated_at' => gmdate('Y-m-d H:i:s'),
             'id' => $taskId,
             'workspace_id' => $this->workspaceId(),
         ]);
         if ($assignee !== null && $assignee !== $row['assigned_to'] && $assignee !== $this->userId()) {
-            $this->notify($assignee, 'You were assigned "' . (string) $row['title'] . '".');
+            $this->notify($assignee, 'You were assigned "' . $title . '".');
+        }
+        if ($deadline !== null && strtotime($deadline) !== false && strtotime($deadline) < time() && !in_array($status, ['done', 'cancelled'], true)) {
+            $this->syncOverdueAlerts();
         }
 
         return ['task' => $this->formatTask($this->requireTask($taskId), true)];
@@ -1062,23 +1179,67 @@ final class DeliveryRepository extends TenantRepository
         if ($start > $end) {
             throw new HttpException(422, 'validation_error', 'Period start must be on or before period end.');
         }
-        $project = $this->fetchOneScoped(
-            'SELECT id, domain, name, seo_score FROM projects WHERE workspace_id = :workspace_id ORDER BY created_at ASC LIMIT 1',
-            []
-        );
-        $projectId = $project['id'] ?? null;
-        $dashboard = $projectId !== null ? $this->seoDashboard((string) $projectId) : null;
-        $taskCounts = $this->fetchOneScoped(
-            "SELECT
-                SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS completed,
-                SUM(CASE WHEN status NOT IN ('done', 'cancelled') THEN 1 ELSE 0 END) AS open_count
-             FROM tasks WHERE workspace_id = :workspace_id",
-            []
-        );
-        $doneTitles = $this->fetchAllScoped(
-            "SELECT title FROM tasks WHERE workspace_id = :workspace_id AND status = 'done' ORDER BY updated_at DESC LIMIT 8",
-            []
-        );
+
+        $requestedProjectId = $this->nullableId($input['websiteId'] ?? $input['projectId'] ?? null);
+        $requestedClientId = $this->nullableId($input['clientId'] ?? null);
+        $project = null;
+        if ($requestedProjectId !== null) {
+            $project = $this->requireProject($requestedProjectId);
+        } elseif ($requestedClientId !== null && $this->hasColumn('projects', 'client_id')) {
+            $project = $this->fetchOneScoped(
+                'SELECT * FROM projects WHERE workspace_id = :workspace_id AND client_id = :client_id ORDER BY created_at DESC LIMIT 1',
+                ['client_id' => $requestedClientId]
+            );
+        }
+        if ($project === null && ($requestedClientId === null || $requestedClientId === $this->workspaceId())) {
+            $project = $this->fetchOneScoped(
+                'SELECT * FROM projects WHERE workspace_id = :workspace_id ORDER BY created_at DESC LIMIT 1',
+                []
+            );
+        }
+
+        $projectId = $project !== null ? (string) $project['id'] : null;
+        $dashboard = $projectId !== null ? $this->seoDashboard($projectId) : null;
+
+        if ($projectId !== null) {
+            $taskCounts = $this->fetchOneScoped(
+                "SELECT
+                    SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS completed,
+                    SUM(CASE WHEN status NOT IN ('done', 'cancelled') THEN 1 ELSE 0 END) AS open_count
+                 FROM tasks WHERE workspace_id = :workspace_id AND project_id = :project_id",
+                ['project_id' => $projectId]
+            );
+            $doneTitles = $this->fetchAllScoped(
+                "SELECT title FROM tasks WHERE workspace_id = :workspace_id AND project_id = :project_id AND status = 'done' ORDER BY updated_at DESC LIMIT 8",
+                ['project_id' => $projectId]
+            );
+        } else {
+            $taskCounts = $this->fetchOneScoped(
+                "SELECT
+                    SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS completed,
+                    SUM(CASE WHEN status NOT IN ('done', 'cancelled') THEN 1 ELSE 0 END) AS open_count
+                 FROM tasks WHERE workspace_id = :workspace_id",
+                []
+            );
+            $doneTitles = $this->fetchAllScoped(
+                "SELECT title FROM tasks WHERE workspace_id = :workspace_id AND status = 'done' ORDER BY updated_at DESC LIMIT 8",
+                []
+            );
+        }
+
+        $resolvedIssues = 0;
+        if ($projectId !== null && $this->hasColumn('audit_runs', 'issues_resolved')) {
+            try {
+                $auditRow = $this->fetchOneScoped(
+                    'SELECT issues_resolved FROM audit_runs WHERE workspace_id = :workspace_id AND project_id = :project_id ORDER BY created_at DESC LIMIT 1',
+                    ['project_id' => $projectId]
+                );
+                $resolvedIssues = (int) ($auditRow['issues_resolved'] ?? 0);
+            } catch (\Throwable) {
+                $resolvedIssues = 0;
+            }
+        }
+
         $domain = (string) ($project['domain'] ?? 'the workspace');
         $score = $dashboard['kpis']['seoScore'] ?? ($project['seo_score'] ?? null);
         $summary = $score === null
@@ -1088,16 +1249,20 @@ final class DeliveryRepository extends TenantRepository
             'performance' => [
                 'organicTraffic' => $dashboard['kpis']['organicTraffic'] ?? null,
                 'clicks' => $dashboard['kpis']['clicks'] ?? null,
+                'impressions' => $dashboard['kpis']['impressions'] ?? null,
+                'ctr' => $dashboard['kpis']['ctr'] ?? null,
+                'averagePosition' => $dashboard['kpis']['averagePosition'] ?? null,
                 'trend' => $dashboard['trends']['traffic'] ?? [],
             ],
             'keywords' => [
+                'tracked' => $dashboard['trackedKeywordsCount'] ?? 0,
                 'measured' => $dashboard['kpis']['rankingMovement']['measured'] ?? 0,
                 'improved' => $dashboard['kpis']['rankingMovement']['improved'] ?? 0,
             ],
             'technicalHealth' => [
                 'averageScore' => $score !== null ? (int) $score : null,
                 'openIssues' => $dashboard['kpis']['auditHealth']['criticalIssues'] ?? 0,
-                'resolvedIssues' => 0,
+                'resolvedIssues' => $resolvedIssues,
             ],
             'tasks' => [
                 'completed' => (int) ($taskCounts['completed'] ?? 0),
@@ -1141,12 +1306,22 @@ final class DeliveryRepository extends TenantRepository
     /**
      * @return array{reports: list<array<string, mixed>>}
      */
-    public function listReports(): array
+    public function listReports(?string $clientId = null): array
     {
-        $rows = $this->fetchAllScoped(
-            'SELECT * FROM client_reports WHERE workspace_id = :workspace_id ORDER BY created_at DESC',
-            []
-        );
+        if ($clientId !== null && $clientId !== '' && $this->hasColumn('projects', 'client_id')) {
+            $rows = $this->fetchAllScoped(
+                'SELECT r.* FROM client_reports r
+                 INNER JOIN projects p ON p.id = r.project_id AND p.workspace_id = r.workspace_id
+                 WHERE r.workspace_id = :workspace_id AND p.client_id = :client_id
+                 ORDER BY r.created_at DESC',
+                ['client_id' => $clientId]
+            );
+        } else {
+            $rows = $this->fetchAllScoped(
+                'SELECT * FROM client_reports WHERE workspace_id = :workspace_id ORDER BY created_at DESC',
+                []
+            );
+        }
 
         return ['reports' => array_map(fn (array $row): array => $this->formatReport($row), $rows)];
     }
@@ -1411,9 +1586,11 @@ final class DeliveryRepository extends TenantRepository
 
     /**
      * @param array<string, mixed> $row
+     * @param array<string, mixed> $project
+     * @param list<array<string, mixed>>|null $preloadedPages
      * @return array<string, mixed>
      */
-    private function formatKeyword(array $row, array $project): array
+    private function formatKeyword(array $row, array $project, ?array $preloadedPages = null): array
     {
         $rankings = $this->fetchAllScoped(
             'SELECT rank_position, source, recorded_at FROM keyword_rankings
@@ -1444,7 +1621,7 @@ final class DeliveryRepository extends TenantRepository
             'rankingSource' => $latest !== null ? (string) ($latest['source'] ?? '') : null,
             'language' => (string) $row['language_code'],
             'source' => (string) $row['source'],
-            'pageMatch' => $this->pageMatch((string) $row['keyword'], (string) $project['id']),
+            'pageMatch' => $this->pageMatch((string) $row['keyword'], (string) $project['id'], $preloadedPages),
             'movement' => [
                 'latest' => $latestPos,
                 'previous' => $previousPos,
@@ -1459,19 +1636,46 @@ final class DeliveryRepository extends TenantRepository
     }
 
     /**
-     * @return array{status: string, url?: string}
+     * Preloads pages from the latest completed audit run once so keyword lists do not hit N+1 or stale runs.
+     *
+     * @return list<array<string, mixed>>|null
      */
-    private function pageMatch(string $keyword, string $projectId): array
+    private function latestCrawledPages(string $projectId): ?array
     {
         try {
-            $pages = $this->fetchAllScoped(
-                'SELECT url, title, h1 FROM crawled_pages WHERE workspace_id = :workspace_id AND project_id = :project_id LIMIT 40',
+            $run = $this->fetchOneScoped(
+                "SELECT id FROM audit_runs
+                 WHERE workspace_id = :workspace_id AND project_id = :project_id AND status = 'completed'
+                 ORDER BY created_at DESC LIMIT 1",
+                ['project_id' => $projectId]
+            );
+            if ($run !== null) {
+                return $this->fetchAllScoped(
+                    'SELECT url, title, h1 FROM crawled_pages
+                     WHERE workspace_id = :workspace_id AND audit_run_id = :audit_run_id
+                     LIMIT 200',
+                    ['audit_run_id' => (string) $run['id']]
+                );
+            }
+            return $this->fetchAllScoped(
+                'SELECT url, title, h1 FROM crawled_pages
+                 WHERE workspace_id = :workspace_id AND project_id = :project_id
+                 ORDER BY crawled_at DESC LIMIT 80',
                 ['project_id' => $projectId]
             );
         } catch (\Throwable) {
-            return ['status' => 'no_crawl'];
+            return null;
         }
-        if ($pages === []) {
+    }
+
+    /**
+     * @param list<array<string, mixed>>|null $preloadedPages
+     * @return array{status: string, url?: string}
+     */
+    private function pageMatch(string $keyword, string $projectId, ?array $preloadedPages = null): array
+    {
+        $pages = $preloadedPages ?? $this->latestCrawledPages($projectId);
+        if ($pages === null || $pages === []) {
             return ['status' => 'no_crawl'];
         }
         $tokens = preg_split('/\s+/', strtolower($keyword)) ?: [];
@@ -1767,16 +1971,27 @@ final class DeliveryRepository extends TenantRepository
         }
     }
 
-    private function findOrCreateKeywordId(string $projectId, string $keyword): string
+    private function findOrCreateKeywordId(string $projectId, string $keyword, string $device = 'desktop', string $location = ''): string
     {
+        $cleanKw = $this->cleanKeyword($keyword);
+        $cleanDevice = $this->enum($device, ['desktop', 'mobile'], 'desktop');
+        $cleanLocation = trim($location);
         $existing = $this->fetchOneScoped(
-            'SELECT id FROM tracked_keywords WHERE workspace_id = :workspace_id AND project_id = :project_id AND keyword = :keyword LIMIT 1',
-            ['project_id' => $projectId, 'keyword' => $keyword]
+            'SELECT id FROM tracked_keywords
+             WHERE workspace_id = :workspace_id AND project_id = :project_id
+               AND keyword = :keyword AND device = :device AND location = :location
+             LIMIT 1',
+            ['project_id' => $projectId, 'keyword' => $cleanKw, 'device' => $cleanDevice, 'location' => $cleanLocation]
         );
         if ($existing !== null) {
             return (string) $existing['id'];
         }
-        $created = $this->createKeyword($projectId, ['keyword' => $keyword, 'source' => 'import']);
+        $created = $this->createKeyword($projectId, [
+            'keyword' => $cleanKw,
+            'device' => $cleanDevice,
+            'location' => $cleanLocation,
+            'source' => 'import',
+        ]);
 
         return (string) $created['keyword']['id'];
     }
@@ -1878,24 +2093,50 @@ final class DeliveryRepository extends TenantRepository
     }
 
     /**
-     * @return array{headerless: bool, rows: list<array<string, string>>}
+     * Parses CSV safely using php://temp + fgetcsv (supports quoted multiline cells) with 2 MB / 5,000-row caps.
+     *
+     * @return array{headerless: bool, rows: list<array<string, string>|list<string>>}
      */
     private function csvTable(string $csv): array
     {
+        if (strlen($csv) > 2 * 1024 * 1024) {
+            throw new HttpException(413, 'csv_too_large', 'CSV import exceeds the 2 MB limit.');
+        }
         $csv = preg_replace('/^\xEF\xBB\xBF/', '', $csv) ?? $csv;
-        $lines = preg_split('/\r\n|\n|\r/', trim($csv)) ?: [];
-        $lines = array_values(array_filter($lines, static fn (string $line): bool => trim($line) !== ''));
-        if ($lines === []) {
+        $stream = fopen('php://temp', 'r+b');
+        if ($stream === false) {
             return ['headerless' => true, 'rows' => []];
         }
-        $first = str_getcsv($lines[0]);
+        fwrite($stream, $csv);
+        rewind($stream);
+
+        $first = null;
+        while (($row = fgetcsv($stream, 0, ',', '"', '')) !== false) {
+            if ($row === [null] || array_filter($row, static fn ($c): bool => trim((string) $c) !== '') === []) {
+                continue;
+            }
+            $first = array_map(static fn ($c): string => (string) $c, $row);
+            break;
+        }
+        if ($first === null) {
+            fclose($stream);
+            return ['headerless' => true, 'rows' => []];
+        }
+
         $header = array_map(static fn (string $cell): string => strtolower(preg_replace('/[^a-z0-9]+/i', '', $cell) ?? ''), $first);
         $known = ['keyword', 'query', 'term', 'url', 'page', 'clicks', 'impressions', 'sourceurl', 'position', 'rank', 'date'];
         $hasHeader = count(array_intersect($header, $known)) > 0;
         $rows = [];
-        $start = $hasHeader ? 1 : 0;
-        for ($i = $start; $i < count($lines); $i++) {
-            $cells = str_getcsv($lines[$i]);
+        $maxRows = 5000;
+
+        if (!$hasHeader) {
+            $rows[] = array_map(static fn (string $cell): string => trim($cell), $first);
+        }
+
+        while (count($rows) < $maxRows && ($cells = fgetcsv($stream, 0, ',', '"', '')) !== false) {
+            if ($cells === [null] || array_filter($cells, static fn ($c): bool => trim((string) $c) !== '') === []) {
+                continue;
+            }
             if ($hasHeader) {
                 $assoc = [];
                 foreach ($header as $index => $name) {
@@ -1908,13 +2149,20 @@ final class DeliveryRepository extends TenantRepository
                 $rows[] = array_map(static fn ($cell): string => trim((string) $cell), $cells);
             }
         }
+        fclose($stream);
 
         return ['headerless' => !$hasHeader, 'rows' => $rows];
     }
 
     private function csvCell(mixed $value): string
     {
-        $text = (string) ($value ?? '');
+        if ($value === null) {
+            return '';
+        }
+        $text = (string) $value;
+        if (preg_match('/^[=+\-@\t\r]/', $text) === 1 && preg_match('/^-?\d+(?:\.\d+)?$/', trim($text)) !== 1) {
+            $text = "'" . $text;
+        }
         if (preg_match('/[",\r\n]/', $text) === 1) {
             return '"' . str_replace('"', '""', $text) . '"';
         }
@@ -1924,16 +2172,20 @@ final class DeliveryRepository extends TenantRepository
 
     private function hasColumn(string $table, string $column): bool
     {
+        $cacheKey = $table . '.' . $column;
+        if (array_key_exists($cacheKey, $this->columnCache)) {
+            return $this->columnCache[$cacheKey];
+        }
         $driver = (string) $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
         if ($driver === 'sqlite') {
             $stmt = $this->pdo->query('PRAGMA table_info(' . $table . ')');
             foreach ($stmt->fetchAll() as $info) {
                 if (($info['name'] ?? '') === $column) {
-                    return true;
+                    return $this->columnCache[$cacheKey] = true;
                 }
             }
 
-            return false;
+            return $this->columnCache[$cacheKey] = false;
         }
         $stmt = $this->pdo->prepare(
             'SELECT COUNT(*) FROM information_schema.COLUMNS
@@ -1941,36 +2193,92 @@ final class DeliveryRepository extends TenantRepository
         );
         $stmt->execute(['table_name' => $table, 'column_name' => $column]);
 
-        return (int) $stmt->fetchColumn() > 0;
+        return $this->columnCache[$cacheKey] = ((int) $stmt->fetchColumn() > 0);
     }
 
     /**
+     * Renders a multi-page client-ready %PDF-1.4 SEO report containing KPIs, keywords, technical health, tasks, and next steps.
+     *
      * @param array<string, mixed> $row
      */
     private function renderPdf(array $row): string
     {
-        $lines = [
-            'SLDM SEO Report',
-            (string) $row['title'],
-            'Period: ' . $row['period_start'] . ' to ' . $row['period_end'],
-            (string) $row['summary'],
-            'Status: ' . $row['status'],
-        ];
-        $streamLines = ["BT\n/F1 11 Tf\n48 740 Td\n16 TL"];
-        foreach ($lines as $index => $line) {
-            $escaped = strtr($line, ['\\' => '\\\\', '(' => '\\(', ')' => '\\)']);
-            $escaped = preg_replace('/[^\x20-\x7E]/', '?', $escaped) ?? '';
-            $streamLines[] = ($index === 0 ? "({$escaped}) Tj" : "T* ({$escaped}) Tj");
+        $data = json_decode((string) ($row['report_data_json'] ?? '{}'), true);
+        if (!is_array($data)) {
+            $data = [];
         }
-        $streamLines[] = 'ET';
-        $stream = implode("\n", $streamLines);
-        $objects = [
-            1 => "<< /Type /Catalog /Pages 2 0 R >>",
-            2 => "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            3 => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-            4 => "<< /Length " . strlen($stream) . " >>\nstream\n{$stream}\nendstream",
-            5 => "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        $perf = is_array($data['performance'] ?? null) ? $data['performance'] : [];
+        $kw = is_array($data['keywords'] ?? null) ? $data['keywords'] : [];
+        $tech = is_array($data['technicalHealth'] ?? null) ? $data['technicalHealth'] : [];
+        $tasks = is_array($data['tasks'] ?? null) ? $data['tasks'] : [];
+        $backlinks = is_array($data['backlinks'] ?? null) ? $data['backlinks'] : [];
+        $recs = is_array($data['recommendations'] ?? null) ? $data['recommendations'] : [];
+
+        $fmtVal = static fn (mixed $v): string => ($v === null || $v === '') ? 'Not available' : (string) $v;
+        $allLines = [
+            'LemonBoard SEO Report',
+            str_repeat('=', 76),
+            'Title: ' . (string) $row['title'],
+            'Period: ' . $row['period_start'] . ' to ' . $row['period_end'] . ' | Status: ' . ucfirst((string) $row['status']),
+            'Summary: ' . (string) $row['summary'],
+            '',
+            'SEO Performance',
+            '  Organic traffic: ' . $fmtVal($perf['organicTraffic'] ?? null),
+            '  Clicks: ' . $fmtVal($perf['clicks'] ?? null) . ' | Impressions: ' . $fmtVal($perf['impressions'] ?? null),
+            '  Average position: ' . $fmtVal($perf['averagePosition'] ?? null),
+            '',
+            'Keywords & Rankings',
+            '  Tracked keywords: ' . (int) ($kw['tracked'] ?? 0),
+            '  Measured: ' . (int) ($kw['measured'] ?? 0) . ' | Improved: ' . (int) ($kw['improved'] ?? 0),
+            '',
+            'Technical Health',
+            '  Health score: ' . ($tech['averageScore'] !== null ? ((int) $tech['averageScore'] . '/100') : 'Not audited'),
+            '  Open critical issues: ' . (int) ($tech['openIssues'] ?? 0) . ' | Resolved issues: ' . (int) ($tech['resolvedIssues'] ?? 0),
+            '',
+            'Backlinks',
+            '  Total backlinks: ' . (int) ($backlinks['newLinks'] ?? 0),
+            '',
+            'Tasks',
+            '  Completed: ' . (int) ($tasks['completed'] ?? 0) . ' | Open: ' . (int) ($tasks['open'] ?? 0),
         ];
+        if (!empty($tasks['completedTitles']) && is_array($tasks['completedTitles'])) {
+            foreach ($tasks['completedTitles'] as $taskTitle) {
+                $allLines[] = '    - ' . substr((string) $taskTitle, 0, 72);
+            }
+        }
+        if ($recs !== []) {
+            $allLines[] = '';
+            $allLines[] = 'Recommendations';
+            foreach ($recs as $rec) {
+                $allLines[] = '  - ' . substr((string) $rec, 0, 78);
+            }
+        }
+
+        $chunks = array_chunk($allLines, 42);
+        $objects = [];
+        $pageObjNums = [];
+        $nextObj = 4;
+        foreach ($chunks as $chunk) {
+            $contentObjNum = $nextObj++;
+            $pageObjNum = $nextObj++;
+            $pageObjNums[] = $pageObjNum;
+            $streamLines = ["BT\n/F1 11 Tf\n48 748 Td\n15 TL"];
+            foreach ($chunk as $index => $line) {
+                $safe = preg_replace('/[^\x20-\x7E]/', '?', $line) ?? '';
+                $escaped = strtr($safe, ['\\' => '\\\\', '(' => '\\(', ')' => '\\)']);
+                $streamLines[] = ($index === 0 ? "({$escaped}) Tj" : "T* ({$escaped}) Tj");
+            }
+            $streamLines[] = 'ET';
+            $stream = implode("\n", $streamLines);
+            $objects[$contentObjNum] = "<< /Length " . strlen($stream) . " >>\nstream\n{$stream}\nendstream";
+            $objects[$pageObjNum] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {$contentObjNum} 0 R /Resources << /Font << /F1 3 0 R >> >> >>";
+        }
+        $kids = implode(' ', array_map(static fn (int $n): string => "{$n} 0 R", $pageObjNums));
+        $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+        $objects[2] = "<< /Type /Pages /Kids [{$kids}] /Count " . count($pageObjNums) . ' >>';
+        $objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+        ksort($objects);
+
         $pdf = "%PDF-1.4\n";
         $offsets = [0];
         foreach ($objects as $num => $body) {
@@ -1979,8 +2287,8 @@ final class DeliveryRepository extends TenantRepository
         }
         $xref = strlen($pdf);
         $pdf .= "xref\n0 " . (count($objects) + 1) . "\n0000000000 65535 f \n";
-        foreach ($objects as $num => $_) {
-            $pdf .= sprintf("%010d 00000 n \n", $offsets[$num]);
+        for ($i = 1; $i <= count($objects); $i++) {
+            $pdf .= sprintf("%010d 00000 n \n", $offsets[$i]);
         }
         $pdf .= "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF\n";
 

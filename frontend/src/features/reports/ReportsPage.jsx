@@ -35,7 +35,7 @@ function statusLabel(status) {
 
 export function ReportsPage() {
   const { user } = useAuth();
-  const { clientId, selectedClient } = useWorkspace();
+  const { clientId, selectedClient, websiteId } = useWorkspace();
   const { notify } = useToast();
   const canManage = user?.role === "admin" || user?.role === "seo_lead";
   const [reports, setReports] = useState(/** @type {any[]} */ ([]));
@@ -87,7 +87,7 @@ export function ReportsPage() {
     event.preventDefault();
     await run(async () => {
       if (!clientId) throw new Error("Select a client from the workspace header first");
-      const response = await createReport({ ...form, clientId, title: form.title || undefined });
+      const response = await createReport({ ...form, clientId, websiteId: websiteId || undefined, title: form.title || undefined });
       setSelected(response.report);
       setForm(defaultPeriod());
       setBuilderOpen(false);

@@ -52,4 +52,12 @@ CREATE TABLE IF NOT EXISTS client_assignments (
     CONSTRAINT fk_assign_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-ALTER TABLE projects ADD COLUMN client_id CHAR(36) NULL AFTER workspace_id;
+SET @client_sql := IF(
+    EXISTS (SELECT 1 FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND COLUMN_NAME = 'client_id'),
+    'SELECT 1',
+    'ALTER TABLE projects ADD COLUMN client_id CHAR(36) NULL AFTER workspace_id, ADD INDEX idx_project_client (workspace_id, client_id)'
+);
+PREPARE client_stmt FROM @client_sql;
+EXECUTE client_stmt;
+DEALLOCATE PREPARE client_stmt;

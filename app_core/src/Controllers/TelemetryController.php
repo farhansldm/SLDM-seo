@@ -28,6 +28,7 @@ final class TelemetryController
         private readonly DataForSeoClient $dataForSeo,
         private readonly PsiClient $psiClient,
         private readonly SerpGapAnalyzer $gapAnalyzer,
+        private readonly ?SiteKeywordIdeas $siteKeywordIdeas = null,
     ) {
     }
 
@@ -69,7 +70,7 @@ final class TelemetryController
                 throw $exception;
             }
             $ctx = $this->requireContext($context);
-            $ideas = new SiteKeywordIdeas($this->pdo, new SafeHttpClient(), new DomAnalyzer(), new BrowserRenderer());
+            $ideas = $this->siteKeywordIdeas ?? new SiteKeywordIdeas($this->pdo, new SafeHttpClient(), new DomAnalyzer(), new BrowserRenderer(new SafeHttpClient()));
             $data = $ideas->suggest(
                 $ctx->workspaceId,
                 $input['websiteId'],
@@ -167,7 +168,7 @@ final class TelemetryController
         $projectRepo = new ProjectRepository($this->pdo, $ctx);
         $projectRepo->findOrFail($projectId);
 
-        $limit = max(1, min(200, (int) $request->query('limit', 50)));
+        $limit = max(1, min(1000, (int) $request->query('limit', 50)));
         $stmt = $this->pdo->prepare(
             'SELECT id, snapshot_date, page_url, query_text, clicks, impressions, ctr, avg_position, source, synced_at
              FROM gsc_page_query_snapshots

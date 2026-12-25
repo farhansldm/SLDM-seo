@@ -16,41 +16,45 @@ use PHPUnit\Framework\TestCase;
  * Live MySQL 8 checks that SQLite :memory: suites cannot exercise:
  * FOR UPDATE SKIP LOCKED, native ENUM rejection, JSON columns, and BLOB round-trips.
  *
- * Skips unless app_core/config/env.php or SLDM_MYSQL_* points at a server the
- * current user can CREATE DATABASE on. Always uses sldm_seo_engine_test, never the app database.
+ * Opt in with SLDM_MYSQL_* test credentials. Never reuse the deployed configuration.
  */
 final class MysqlEngineSmokeTest extends TestCase
 {
-    private const TEST_DATABASE = 'sldm_seo_engine_test';
+    private ?PDO $server = null;
+    private string $testDatabase;
 
     private ?PDO $pdo = null;
 
     protected function tearDown(): void
     {
         $this->pdo = null;
+        if ($this->server !== null) {
+            $this->server->exec('DROP DATABASE ' . $this->testDatabase);
+        }
     }
 
     public function testSkipLockedClaimBlobRoundTripEnumAndBoundLimit(): void
     {
         $credentials = $this->credentials();
         if ($credentials === null) {
-            $this->markTestSkipped('Live MySQL smoke test needs app_core/config/env.php or SLDM_MYSQL_HOST, SLDM_MYSQL_USER, and SLDM_MYSQL_PASSWORD.');
+            $this->markTestSkipped('MySQL smoke test needs dedicated SLDM_MYSQL_HOST, SLDM_MYSQL_USER, and SLDM_MYSQL_PASSWORD.');
         }
 
         $server = $this->serverPdo($credentials);
         $version = (string) $server->query('SELECT VERSION()')->fetchColumn();
         $this->assertMatchesRegularExpression('/^8\./', $version, 'Expected MySQL 8.x, got ' . $version);
 
-        $server->exec('DROP DATABASE IF EXISTS ' . self::TEST_DATABASE);
+        $this->testDatabase = 'sldm_test_' . bin2hex(random_bytes(8));
         $server->exec(
-            'CREATE DATABASE ' . self::TEST_DATABASE . ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+            'CREATE DATABASE ' . $this->testDatabase . ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
         );
+        $this->server = $server;
 
         $this->pdo = Database::connect([
             'driver' => 'mysql',
             'host' => $credentials['host'],
             'port' => $credentials['port'],
-            'database' => self::TEST_DATABASE,
+            'database' => $this->testDatabase,
             'username' => $credentials['username'],
             'password' => $credentials['password'],
             'charset' => 'utf8mb4',
@@ -63,6 +67,8 @@ final class MysqlEngineSmokeTest extends TestCase
             '002_queue_and_crawler.sql',
             '003_seo_telemetry_cache.sql',
             '004_self_learning_agent.sql',
+            '005_agency_delivery.sql',
+            '006_clients_and_competitors.sql',
         ] as $file) {
             $this->applySqlFile($this->pdo, $root . '/' . $file);
         }
@@ -209,26 +215,6 @@ final class MysqlEngineSmokeTest extends TestCase
             ];
         }
 
-        $envFile = dirname(__DIR__, 2) . '/app_core/config/env.php';
-        if (!is_file($envFile)) {
-            return null;
-        }
-        $config = require $envFile;
-        if (!is_array($config) || !is_array($config['db'] ?? null)) {
-            return null;
-        }
-        $db = $config['db'];
-        $filePassword = (string) ($db['password'] ?? '');
-        $fileUser = (string) ($db['username'] ?? '');
-        if ($fileUser === '' || $filePassword === '' || str_contains($filePassword, 'replace-with')) {
-            return null;
-        }
-
-        return [
-            'host' => (string) ($db['host'] ?? '127.0.0.1'),
-            'port' => (int) ($db['port'] ?? 3306),
-            'username' => $fileUser,
-            'password' => $filePassword,
-        ];
+        return null;
     }
 }

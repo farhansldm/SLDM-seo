@@ -65,6 +65,8 @@ final class PreFlightCritic
                 DomAnalyzer::META_MIN_PX,
                 DomAnalyzer::META_MAX_PX
             );
+        } elseif (preg_match('/(\.\.\.|…)\s*$/u', $meta) === 1) {
+            $gate1Errors[] = 'Meta description appears truncated with ellipsis; write a complete sentence.';
         }
         if ($gate1Errors !== []) {
             foreach ($gate1Errors as $msg) {
@@ -296,6 +298,72 @@ final class PreFlightCritic
         $hasAdequateWords = ((int) ($targetDom['wordCount'] ?? 0) >= DomAnalyzer::THIN_CONTENT_MIN_WORDS) || !empty($targetDom['isClientRendered']);
         if ($hasAdequateWords && (in_array('thin_content', $claimsLower, true) || preg_match('/\b(thin\s+content|0\s+visible\s+words)\b/', $textLower) === 1)) {
             $errors[] = 'False thin_content claim: page exceeds word threshold or is a CSR SPA.';
+        }
+
+        // Guard against leaking internal client/project names into public metadata or JSON-LD
+        $publicDomain = strtolower(trim((string) ($serpContext['publicDomain'] ?? '')));
+        $domainHostLabel = $publicDomain !== '' ? explode('.', preg_replace('#^www\.#i', '', $publicDomain) ?? $publicDomain)[0] : '';
+        $internalNames = is_array($serpContext['internalNames'] ?? null) ? $serpContext['internalNames'] : [];
+        $publicFields = [
+            'title' => (string) ($draftOutput['title'] ?? ''),
+            'metaDescription' => (string) ($draftOutput['metaDescription'] ?? ''),
+            'jsonLd.description' => is_array($draftOutput['jsonLd'] ?? null) ? (string) ($draftOutput['jsonLd']['description'] ?? '') : '',
+        ];
+        foreach ($internalNames as $rawName) {
+            $name = trim((string) $rawName);
+            if (strlen($name) < 3) {
+                continue;
+            }
+            $nameNorm = strtolower(preg_replace('/[^a-z0-9]+/i', '', $name) ?? '');
+            if ($nameNorm === '' || $nameNorm === $domainHostLabel || str_contains($publicDomain, $nameNorm)) {
+                continue;
+            }
+            foreach ($publicFields as $fieldLabel => $fieldVal) {
+                if ($fieldVal !== '' && stripos($fieldVal, $name) !== false) {
+                    $errors[] = "Internal client/project name '{$name}' leaked into public {$fieldLabel}; use the public domain brand instead.";
+                }
+            }
+        }
+
+        // Verify metaDescription and jsonLd.description stay consistent when both are present
+        $metaTrim = trim((string) ($draftOutput['metaDescription'] ?? ''));
+        $jsonLdDesc = '';
+        if (is_array($draftOutput['jsonLd'] ?? null)) {
+            $jsonLdDesc = trim((string) ($draftOutput['jsonLd']['description'] ?? ''));
+        }
+        if ($metaTrim !== '' && $jsonLdDesc !== '' && strcasecmp($metaTrim, $jsonLdDesc) !== 0) {
+            $errors[] = 'jsonLd.description must match metaDescription so structured data and snippet copy stay consistent.';
+        }
+
+        // Verify any explicit target URL host matches verified serpContext targetUrl host
+        $expectedTargetUrl = trim((string) ($serpContext['targetUrl'] ?? ''));
+        if ($expectedTargetUrl !== '') {
+            $expectedHost = strtolower((string) (parse_url($expectedTargetUrl, PHP_URL_HOST) ?? ''));
+            $expectedHost = preg_replace('/^www\./', '', $expectedHost) ?? $expectedHost;
+            if ($expectedHost !== '') {
+                $urlsToCheck = [];
+                if (!empty($draftOutput['targetUrl']) && is_string($draftOutput['targetUrl'])) {
+                    $urlsToCheck[] = $draftOutput['targetUrl'];
+                }
+                if (is_array($draftOutput['jsonLd'] ?? null)) {
+                    array_walk_recursive($draftOutput['jsonLd'], static function (mixed $val) use (&$urlsToCheck): void {
+                        if (is_string($val) && preg_match('#^https?://#i', trim($val)) === 1) {
+                            $urlsToCheck[] = trim($val);
+                        }
+                    });
+                }
+                foreach ($urlsToCheck as $candidateUrl) {
+                    $candHost = strtolower((string) (parse_url($candidateUrl, PHP_URL_HOST) ?? ''));
+                    $candHost = preg_replace('/^www\./', '', $candHost) ?? $candHost;
+                    if ($candHost === 'schema.org' || $candHost === '') {
+                        continue;
+                    }
+                    if ($candHost !== $expectedHost) {
+                        $errors[] = "URL host '{$candHost}' in draft does not match verified target URL host '{$expectedHost}'.";
+                        break;
+                    }
+                }
+            }
         }
 
         return $errors;

@@ -26,13 +26,16 @@ final class ShareRenderer
         if ($cleanToken === '' || preg_match('/^[a-zA-Z0-9_-]{8,128}$/', $cleanToken) !== 1) {
             return [
                 'statusCode' => 404,
-                'html' => $this->injectHead($indexHtml, 'Shared SEO Report Not Found | SLDM', 'This shareable SEO audit link is missing or malformed.', '', false),
+                'html' => $this->injectHead($indexHtml, 'Shared SEO Report Not Found | LemonBoard', 'This shareable SEO audit link is missing or malformed.', '', false),
                 'found' => false,
             ];
         }
 
+        $hasExpiry = $this->hasShareExpiryColumn();
+        $selectCols = 'id, workspace_id, domain, name, seo_score, last_audit_at, share_token'
+            . ($hasExpiry ? ', share_token_expires_at' : '');
         $projStmt = $this->pdo->prepare(
-            "SELECT id, workspace_id, domain, name, seo_score, last_audit_at, share_token
+            "SELECT {$selectCols}
              FROM projects
              WHERE share_token = :token AND status = 'active'
              LIMIT 1"
@@ -43,9 +46,21 @@ final class ShareRenderer
         if (!is_array($project)) {
             return [
                 'statusCode' => 404,
-                'html' => $this->injectHead($indexHtml, 'Shared SEO Report Unavailable | SLDM', 'This shareable SEO audit report link has expired or been revoked.', '', false),
+                'html' => $this->injectHead($indexHtml, 'Shared SEO Report Unavailable | LemonBoard', 'This shareable SEO audit report link has expired or been revoked.', '', false),
                 'found' => false,
             ];
+        }
+
+        if ($hasExpiry && !empty($project['share_token_expires_at'])) {
+            $expTs = strtotime((string) $project['share_token_expires_at'] . ' UTC')
+                ?: strtotime((string) $project['share_token_expires_at']);
+            if ($expTs !== false && $expTs <= time()) {
+                return [
+                    'statusCode' => 404,
+                    'html' => $this->injectHead($indexHtml, 'Shared SEO Report Expired | LemonBoard', 'This shareable SEO audit report link has expired. Ask your agency team for a refreshed link.', '', false),
+                    'found' => false,
+                ];
+            }
         }
 
         $auditStmt = $this->pdo->prepare(
@@ -71,7 +86,7 @@ final class ShareRenderer
         $highCount = is_array($audit) ? (int) ($audit['issues_high'] ?? 0) : 0;
 
         $scoreLabel = $score !== null ? "{$score}/100" : 'Pending';
-        $title = "{$projectName} ({$domain}) — SEO Health {$scoreLabel} | SLDM";
+        $title = "{$projectName} ({$domain}) — SEO Health {$scoreLabel} | LemonBoard";
         $description = sprintf(
             'Verified technical SEO audit for %s: Health Score %s across %d crawled pages (%d critical, %d high-priority issues).',
             $domain !== '' ? $domain : $projectName,
@@ -89,6 +104,25 @@ final class ShareRenderer
             'html' => $this->injectHead($indexHtml, $title, $description, $canonicalUrl, true),
             'found' => true,
         ];
+    }
+
+    private function hasShareExpiryColumn(): bool
+    {
+        try {
+            $driver = (string) $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+            if ($driver === 'sqlite') {
+                $cols = $this->pdo->query('PRAGMA table_info(projects)')->fetchAll(PDO::FETCH_ASSOC);
+                return in_array('share_token_expires_at', array_column($cols, 'name'), true);
+            }
+            $stmt = $this->pdo->prepare(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND COLUMN_NAME = 'share_token_expires_at'"
+            );
+            $stmt->execute();
+            return (int) $stmt->fetchColumn() > 0;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     private function injectHead(
