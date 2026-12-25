@@ -14,7 +14,8 @@ RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
     </FilesMatch>
 </IfModule>
 
-# Block dotfiles and sensitive extensions
+# Block private backend, storage, dotfiles, and sensitive extensions
+RewriteRule ^(app_core|storage)(/|$) - [F,L]
 RewriteRule (^|/)\.(?!well-known) - [F,L]
 RewriteRule \.(sql|log|md|json|lock|yml)$ - [F,L]
 

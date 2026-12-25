@@ -7,9 +7,11 @@ declare(strict_types=1);
  *   /share/audit/{token}  ->  share.php?token={token}
  */
 
-$appCoreDir = is_dir(__DIR__ . '/../app_core')
-    ? __DIR__ . '/../app_core'
-    : dirname(__DIR__, 2) . '/app_core';
+$appCoreDir = is_dir(__DIR__ . '/app_core')
+    ? __DIR__ . '/app_core'
+    : (is_dir(__DIR__ . '/../app_core')
+        ? __DIR__ . '/../app_core'
+        : dirname(__DIR__, 2) . '/app_core');
 
 require_once $appCoreDir . '/bootstrap.php';
 

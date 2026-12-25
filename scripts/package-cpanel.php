@@ -79,10 +79,22 @@ $loader->addPsr4('Firebase\\JWT\\', __DIR__ . '/firebase/php-jwt/src');
 $loader->register();
 return $loader;
 PHP;
+$denyHtaccess = <<<'HTACCESS'
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
+HTACCESS . "\n";
 foreach (['app_core', 'storage', 'storage/logs', 'storage/exports'] as $folder) {
-    $core["$folder/.htaccess"] = "Require all denied\n";
+    $core["$folder/.htaccess"] = $denyHtaccess;
 }
 archive("$target/private.zip", $core);
+// Single-folder bundle for cPanel subdomains whose document root is the domain folder itself
+// (public files + blocked app_core/ & storage/ all in one extractable archive).
+archive("$target/single-folder.zip", $public + $core);
 
 $config = require 'app_core/config/env.example.php';
 $config['app']['url'] = $config['app']['cors_origin'] = $origin;

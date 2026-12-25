@@ -2,7 +2,11 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app_core/bootstrap.php';
+$appCoreDir = is_dir(dirname(__DIR__) . '/app_core')
+    ? dirname(__DIR__) . '/app_core'
+    : dirname(__DIR__, 2) . '/app_core';
+
+require_once $appCoreDir . '/bootstrap.php';
 
 use App\Core\AppFactory;
 use App\Core\Database;
