@@ -1398,12 +1398,22 @@ final class DeliveryRepository extends TenantRepository
     /**
      * @return array{requests: list<array<string, mixed>>}
      */
-    public function aiHistory(): array
+    public function aiHistory(?string $clientId = null): array
     {
-        $rows = $this->fetchAllScoped(
-            'SELECT * FROM ai_research_drafts WHERE workspace_id = :workspace_id ORDER BY created_at DESC LIMIT 50',
-            []
-        );
+        if ($clientId !== null && $clientId !== '' && $this->hasColumn('projects', 'client_id')) {
+            $rows = $this->fetchAllScoped(
+                'SELECT d.* FROM ai_research_drafts d
+                 INNER JOIN projects p ON p.id = d.project_id AND p.workspace_id = d.workspace_id
+                 WHERE d.workspace_id = :workspace_id AND p.client_id = :client_id
+                 ORDER BY d.created_at DESC LIMIT 50',
+                ['client_id' => $clientId]
+            );
+        } else {
+            $rows = $this->fetchAllScoped(
+                'SELECT * FROM ai_research_drafts WHERE workspace_id = :workspace_id ORDER BY created_at DESC LIMIT 50',
+                []
+            );
+        }
 
         return ['requests' => array_map(fn (array $row): array => $this->formatDraft($row), $rows)];
     }
@@ -1792,6 +1802,7 @@ final class DeliveryRepository extends TenantRepository
     private function formatDraft(array $row): array
     {
         $workspace = $this->fetchOneScoped('SELECT name FROM workspaces WHERE id = :workspace_id AND id = :id', ['id' => $this->workspaceId()]);
+        $projectId = isset($row['project_id']) && $row['project_id'] !== null && $row['project_id'] !== '' ? (string) $row['project_id'] : null;
 
         return [
             'id' => (string) ($row['id'] ?? ''),
@@ -1803,7 +1814,7 @@ final class DeliveryRepository extends TenantRepository
             'model' => (string) ($row['model'] ?? 'workspace-evidence'),
             'durationMs' => (int) ($row['duration_ms'] ?? 0),
             'createdAt' => (string) ($row['created_at'] ?? ''),
-            'client' => ['companyName' => (string) ($workspace['name'] ?? 'Workspace')],
+            'client' => ['companyName' => $this->clientNameForProject($projectId, (string) ($workspace['name'] ?? 'Workspace'))],
         ];
     }
 

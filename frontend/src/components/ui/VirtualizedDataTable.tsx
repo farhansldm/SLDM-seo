@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from "lucide-react";
 import {
   flexRender,
@@ -103,7 +103,27 @@ function RouterSyncedVirtualTable<TRow extends Record<string, any>>(
   const filterParam = `${props.urlSyncKey}Filter`;
 
   const sorting = useMemo(() => parseUrlSorting(searchParams.get(sortParam)), [searchParams, sortParam]);
-  const globalFilter = searchParams.get(filterParam) ?? "";
+  const urlFilter = searchParams.get(filterParam) ?? "";
+  // Keep filter input fully local while debouncing URL persistence so rapid typing never drops characters.
+  const [globalFilter, setGlobalFilter] = useState(urlFilter);
+  const lastSyncedRef = useRef(urlFilter);
+
+  useEffect(() => {
+    if (globalFilter === lastSyncedRef.current) return undefined;
+    const timer = window.setTimeout(() => {
+      lastSyncedRef.current = globalFilter;
+      setSearchParams(
+        (prev) => {
+          const updated = new URLSearchParams(prev);
+          if (globalFilter.trim()) updated.set(filterParam, globalFilter);
+          else updated.delete(filterParam);
+          return updated;
+        },
+        { replace: true },
+      );
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [filterParam, globalFilter, setSearchParams]);
 
   function updateSorting(next: SortingState) {
     setSearchParams(
@@ -119,15 +139,7 @@ function RouterSyncedVirtualTable<TRow extends Record<string, any>>(
   }
 
   function updateGlobalFilter(next: string) {
-    setSearchParams(
-      (prev) => {
-        const updated = new URLSearchParams(prev);
-        if (next.trim()) updated.set(filterParam, next);
-        else updated.delete(filterParam);
-        return updated;
-      },
-      { replace: true },
-    );
+    setGlobalFilter(next);
   }
 
   return (

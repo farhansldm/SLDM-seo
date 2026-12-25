@@ -83,7 +83,7 @@ export function LoginPage() {
             <p>Manage projects, technical crawls, deterministic keyword metrics, and self-learning SEO delivery from one workspace.</p>
           </div>
           <ul>
-            <li><ShieldCheck size={17} /> Role-based workspace access (`admin`, `seo_lead`, `analyst`, `content_writer`)</li>
+            <li><ShieldCheck size={17} /> Role-based workspace access (admin, SEO lead, analyst, content writer)</li>
             <li><LockKeyhole size={17} /> Self-hosted JWT + HttpOnly refresh token security</li>
           </ul>
         </div>
@@ -105,7 +105,7 @@ export function LoginPage() {
             value={loginForm.email}
           />
 
-          <div className="password-field">
+          <div className="auth-password">
             <Input
               autoComplete="current-password"
               error={errors.password}

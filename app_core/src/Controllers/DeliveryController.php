@@ -238,7 +238,8 @@ final class DeliveryController
 
     public function aiHistory(Request $request, array $params, mixed $context): Response
     {
-        return Response::ok($this->repo($context)->aiHistory());
+        $clientId = trim((string) $request->query('clientId', ''));
+        return Response::ok($this->repo($context)->aiHistory($clientId !== '' ? $clientId : null));
     }
 
     public function aiGenerate(Request $request, array $params, mixed $context): Response

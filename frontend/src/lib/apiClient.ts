@@ -116,8 +116,12 @@ function extractErrorMessage(payload: Record<string, unknown>, fallbackMessage: 
   return fallbackMessage;
 }
 
-async function throwResponseError(response: Response, fallbackMessage = "Request failed"): Promise<never> {
-  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+async function throwResponseError(
+  response: Response,
+  fallbackMessage = "Request failed",
+  parsedPayload?: Record<string, unknown>,
+): Promise<never> {
+  const payload = parsedPayload ?? ((await response.json().catch(() => ({}))) as Record<string, unknown>);
   const message = extractErrorMessage(payload, fallbackMessage);
   if (response.status === 403) {
     throw new Error(message || "You do not have permission for this action.");
@@ -135,7 +139,7 @@ export async function apiRequest<T = any>(path: string, options: ApiRequestOptio
 
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
-    await throwResponseError(response);
+    await throwResponseError(response, "Request failed", payload);
   }
 
   const data =

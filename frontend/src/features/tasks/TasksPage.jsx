@@ -162,9 +162,11 @@ export function TasksPage() {
   }, [canManage, createOpen, openTaskId]);
 
   const assignableTeam = useMemo(() => {
-    if (!clientId) return team;
-    return team.filter((member) => member.assignedClientIds?.includes(clientId));
-  }, [clientId, team]);
+    const targetClientId = selected?.clientId || clientId;
+    if (!targetClientId) return team;
+    const assigned = team.filter((member) => member.assignedClientIds?.includes(targetClientId));
+    return assigned.length ? assigned : team;
+  }, [clientId, selected?.clientId, team]);
 
   /** @param {string} nextView */
   async function switchView(nextView) {

@@ -1252,6 +1252,14 @@ textarea::placeholder {
   font-size: 18px;
 }
 
+.auth-copy .lemonboard-logo span {
+  color: inherit;
+  display: inline;
+  font-size: inherit;
+  font-weight: inherit;
+  margin: 0;
+}
+
 .auth-copy .auth-eyebrow {
   margin-bottom: 12px;
   color: var(--brand-300);
@@ -1751,11 +1759,13 @@ textarea::placeholder {
 }
 
 .dashboard-performance>div:first-child {
-  width: 136px;
+  width: 148px;
   aspect-ratio: 1;
   display: grid;
   place-content: center;
   justify-items: center;
+  text-align: center;
+  padding: 14px;
   border: 10px solid var(--color-interactive-soft);
   border-top-color: var(--color-interactive);
   border-radius: 50%;
@@ -1768,7 +1778,8 @@ textarea::placeholder {
 }
 
 .dashboard-performance>div:first-child strong {
-  font-size: 34px;
+  font-size: 26px;
+  line-height: 1.1;
 }
 
 .dashboard-performance-metrics {

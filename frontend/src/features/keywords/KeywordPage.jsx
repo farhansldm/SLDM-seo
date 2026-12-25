@@ -504,7 +504,7 @@ export function KeywordPage() {
               type="button"
             >
               <strong>{intent}</strong>
-              <span>{count} keywords</span>
+              <span>{count} keyword{count === 1 ? "" : "s"}</span>
             </button>
           ))}
         </section>
@@ -587,7 +587,7 @@ export function KeywordPage() {
                 const nextIdeas = (response.ideas ?? []).map((/** @type {any} */ item) => mapTelemetryIdea(item, market, languageCode));
                 setIdeas(nextIdeas);
                 setGapReport(null);
-                notify(`${nextIdeas.length} ideas generated`, "success");
+                notify(`${nextIdeas.length} idea${nextIdeas.length === 1 ? "" : "s"} generated`, "success");
               });
             }}
           >
@@ -727,8 +727,9 @@ export function KeywordPage() {
         </Panel>
       ) : null}
 
-      <Dialog description={editingId ? "Update this tracked search term." : "Add one search term to the active website."} onClose={() => { setAddOpen(false); setEditingId(""); }} open={addOpen} title={editingId ? "Edit keyword" : "Add keyword"}>
+      <Dialog description={editingId ? "Update this tracked search term." : "Add one search term to the active website."} onClose={() => { setAddOpen(false); setEditingId(""); setError(""); }} open={addOpen} title={editingId ? "Edit keyword" : "Add keyword"}>
         <form className="ui-form-stack" onSubmit={handleCreateKeyword}>
+          {error ? <Alert tone="error" title="Could not save keyword">{error}</Alert> : null}
           <Input label="Keyword" onChange={(/** @type {any} */ event) => setKeywordForm({ ...keywordForm, keyword: event.target.value })} placeholder="e.g. local SEO agency" required value={keywordForm.keyword} />
           <div className="ui-form-grid">
             <Input label="Volume" min="0" onChange={(/** @type {any} */ event) => setKeywordForm({ ...keywordForm, searchVolume: event.target.value })} type="number" value={keywordForm.searchVolume} />

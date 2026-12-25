@@ -60,7 +60,7 @@ export function WebsitesPage() {
 
   function openCreate() {
     setEditing(false);
-    const country = workspace.selectedClient?.primaryCountry ?? "United States";
+    const country = workspace.selectedClient?.primaryCountry ?? "Australia";
     setForm({ ...emptyWebsite, primaryCountry: country, preferredLocale: countryDefaultLocale(country) });
     setWebsiteDialog(true);
   }
