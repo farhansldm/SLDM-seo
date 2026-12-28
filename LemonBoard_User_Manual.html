@@ -1,0 +1,994 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>LemonBoard — Visual End-to-End User Manual</title>
+<style>
+  :root {
+    --navy: #141538;
+    --navy-2: #1f2254;
+    --blue: #2847d8;
+    --blue-soft: #edf1ff;
+    --lemon: #ffd41d;
+    --lemon-soft: #fff8d4;
+    --ink: #1b1f3b;
+    --muted: #5e6485;
+    --line: #d9def2;
+    --bg: #f6f8fe;
+    --green: #147a4c;
+    --green-soft: #e6f6ee;
+    --amber: #a16207;
+    --amber-soft: #fff3cc;
+    --red: #be2634;
+    --red-soft: #fdebed;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+    color: var(--ink); background: #fff; font-size: 8.6pt; line-height: 1.38;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+
+  @page {
+    size: A4;
+    margin: 10mm 10mm 11mm 10mm;
+    @bottom-left { content: "LemonBoard — Visual End-to-End User Manual"; font-size: 7.2pt; color: #7e84a3; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 7.2pt; color: #7e84a3; font-weight: 600; }
+  }
+  @page :first { margin: 0; @bottom-left { content: ""; } @bottom-right { content: ""; } }
+
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+
+  /* ===== COVER ===== */
+  .cover {
+    width: 210mm; height: 297mm;
+    background: linear-gradient(150deg, #141538 0%, #0d0e26 55%, #1c2c85 100%);
+    color: #fff; padding: 20mm 18mm 16mm;
+    display: flex; flex-direction: column; justify-content: space-between;
+    position: relative; overflow: hidden; page-break-after: always;
+  }
+  .cover-glow {
+    position: absolute; right: -55mm; top: -40mm; width: 140mm; height: 140mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,212,29,0.28) 0%, rgba(255,212,29,0) 68%);
+  }
+  .cover-top { position: relative; z-index: 2; }
+  .brand-row { display: inline-flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .wordmark { font-size: 30pt; font-weight: 900; letter-spacing: -0.03em; line-height: 1; }
+  .wordmark .w { color: #fff; } .wordmark .y { color: var(--lemon); }
+  .pill-badge {
+    display: inline-block; padding: 5px 13px; border-radius: 999px;
+    border: 1px solid rgba(255,212,29,0.6); background: rgba(255,212,29,0.14);
+    color: var(--lemon); font-size: 8.2pt; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  .cover h1 { font-size: 34pt; line-height: 1.07; font-weight: 900; margin: 0 0 10px; letter-spacing: -0.025em; max-width: 520px; }
+  .cover-sub { font-size: 11.8pt; color: rgba(255,255,255,0.82); max-width: 490px; margin: 0 0 18px; }
+  .cover-visual {
+    position: relative; z-index: 2;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 14px; padding: 14px; margin: 6px 0 12px;
+  }
+  .cover-features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; position: relative; z-index: 2; }
+  .cf { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); border-radius: 9px; padding: 9px 10px; text-align: center; }
+  .cf strong { display: block; color: var(--lemon); font-size: 14pt; font-weight: 900; line-height: 1.1; }
+  .cf span { font-size: 7.4pt; color: rgba(255,255,255,0.78); font-weight: 600; }
+  .cover-foot {
+    position: relative; z-index: 2;
+    display: grid; grid-template-columns: 1.6fr 1fr 0.8fr; gap: 12px;
+    border-top: 1px solid rgba(255,255,255,0.18); padding-top: 12px;
+  }
+  .cover-foot span { display: block; font-size: 6.8pt; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255,255,255,0.55); margin-bottom: 3px; }
+  .cover-foot strong { font-size: 8.6pt; color: #fff; white-space: nowrap; }
+
+  /* ===== PAGE HEADERS ===== */
+  .ph {
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 2.5px solid var(--blue); padding-bottom: 6px; margin-bottom: 10px;
+  }
+  .ph-left { display: flex; align-items: center; gap: 9px; }
+  .ph-num {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: var(--blue); color: #fff; font-weight: 900; font-size: 11.5pt;
+    display: inline-grid; place-items: center;
+  }
+  .ph h2 { margin: 0; font-size: 14.5pt; color: var(--navy); letter-spacing: -0.02em; }
+  .ph-tag {
+    background: var(--lemon); color: var(--navy); font-weight: 800; font-size: 7.2pt;
+    padding: 3px 9px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  .sub-h { font-size: 9.8pt; color: var(--navy); margin: 9px 0 5px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+  .sub-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); display: inline-block; }
+
+  /* ===== CARDS & GRIDS ===== */
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 9px; }
+  .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 9px; }
+  .g4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-bottom: 9px; }
+  .g5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 9px; }
+  .card {
+    border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; background: #fff;
+  }
+  .card-soft { background: var(--bg); }
+  .card-navy { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .card-lemon { background: var(--lemon-soft); border-color: #eed060; }
+  .card-blue { background: var(--blue-soft); border-color: #c5d0fa; }
+  .card-green { background: var(--green-soft); border-color: #aadcc2; }
+  .card-red { background: var(--red-soft); border-color: #f0bcc1; }
+  .card h4 { margin: 0 0 3px; font-size: 8.8pt; color: var(--navy); }
+  .card-navy h4 { color: var(--lemon); }
+  .card p { margin: 0; font-size: 7.9pt; color: var(--muted); }
+  .card-navy p { color: rgba(255,255,255,0.82); }
+
+  .svg-box {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+    padding: 8px; margin-bottom: 9px; text-align: center;
+  }
+  .svg-box svg { width: 100%; height: auto; display: block; }
+
+  code {
+    background: var(--blue-soft); color: var(--blue); padding: 1px 4px;
+    border-radius: 3px; font-family: Consolas, monospace; font-size: 7.7pt; font-weight: 600;
+  }
+  pre {
+    background: var(--navy); color: #eef2ff; padding: 8px 10px; border-radius: 8px;
+    font-family: Consolas, monospace; font-size: 6.7pt; line-height: 1.48;
+    margin: 4px 0 8px; white-space: pre; overflow: hidden;
+  }
+
+  /* ===== ROLE MATRIX ===== */
+  table.rm { width: 100%; border-collapse: collapse; font-size: 7.8pt; margin-top: 4px; }
+  table.rm th { background: var(--navy); color: #fff; padding: 5px 7px; text-align: left; }
+  table.rm th.c, table.rm td.c { text-align: center; width: 64px; }
+  table.rm td { border-bottom: 1px solid var(--line); padding: 4.5px 7px; }
+  table.rm tr:nth-child(even) { background: #f8f9fe; }
+  .dot-y { display: inline-block; width: 15px; height: 15px; border-radius: 50%; background: var(--green); color: #fff; font-weight: 900; font-size: 8pt; line-height: 15px; }
+  .dot-n { display: inline-block; width: 10px; height: 3px; border-radius: 2px; background: #cfd5eb; vertical-align: middle; }
+
+  /* ===== PILLS / CHIPS ===== */
+  .pill { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 7pt; font-weight: 800; }
+  .p-blue { background: var(--blue-soft); color: var(--blue); }
+  .p-lemon { background: var(--lemon-soft); color: #7a5800; border: 1px solid #f0d365; }
+  .p-green { background: var(--green-soft); color: var(--green); }
+  .p-red { background: var(--red-soft); color: var(--red); }
+  .p-navy { background: var(--navy); color: #fff; }
+  .chip-bar { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 7px; }
+  .chip { background: var(--red-soft); border: 1px solid #f2bdc2; color: var(--red); padding: 3px 8px; border-radius: 999px; font-size: 7.2pt; font-weight: 800; }
+
+  /* ===== KANBAN MOCKUP ===== */
+  .kanban { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 5px 0 8px; }
+  .kcol { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+  .khd { display: flex; justify-content: space-between; font-size: 7.6pt; font-weight: 800; color: var(--navy); padding: 3px 5px; border-radius: 5px; margin-bottom: 5px; }
+  .kcard { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px; margin-bottom: 5px; font-size: 7.2pt; }
+  .kcard strong { display: block; color: var(--navy); margin-bottom: 3px; }
+
+  .legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+</style>
+</head>
+<body>
+
+<!-- ===================== PAGE 1: VISUAL COVER ===================== -->
+<section class="cover">
+  <div class="cover-glow"></div>
+  <div class="cover-top">
+    <div class="brand-row">
+      <svg width="62" height="58" viewBox="0 0 120 112" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M78 24 C78 10, 92 4, 108 6 C106 20, 95 29, 78 24 Z" fill="#2847D8"/>
+        <g transform="rotate(-18 56 60)">
+          <path d="M11 60 C11 55, 16 52, 20 50 C25 32, 41 25, 58 25 C75 25, 90 32, 95 50 C99 52, 104 55, 104 60 C104 65, 99 68, 95 70 C90 88, 75 95, 58 95 C41 95, 25 88, 20 70 C16 68, 11 65, 11 60 Z" fill="#FFD41D"/>
+        </g>
+        <rect x="34" y="42" width="13" height="15" rx="3.5" fill="#141538"/>
+        <rect x="34" y="60" width="13" height="19" rx="3.5" fill="#141538"/>
+        <rect x="50" y="39" width="13" height="27" rx="3.5" fill="#141538"/>
+        <rect x="50" y="69" width="13" height="13" rx="3.5" fill="#141538"/>
+        <rect x="66" y="42" width="13" height="12" rx="3.5" fill="#141538"/>
+        <rect x="66" y="57" width="13" height="18" rx="3.5" fill="#2847D8"/>
+      </svg>
+      <div class="wordmark"><span class="w">Lemon</span><span class="y">Board</span></div>
+    </div>
+    <div><span class="pill-badge">Illustrated Operations Playbook &middot; v1.0</span></div>
+    <h1>Visual End-to-End User Manual</h1>
+    <p class="cover-sub">A diagram-first guide to every screen, audit check, keyword workflow, AI self-learning loop, PDF report, and cPanel operation in LemonBoard.</p>
+  </div>
+
+  <!-- Mini Dashboard Hero Graphic -->
+  <div class="cover-visual">
+    <svg viewBox="0 0 680 250" xmlns="http://www.w3.org/2000/svg">
+      <!-- Window frame -->
+      <rect x="0" y="0" width="680" height="250" rx="12" fill="#f4f6fd"/>
+      <!-- Sidebar -->
+      <rect x="0" y="0" width="128" height="250" rx="12" fill="#141538"/>
+      <rect x="116" y="0" width="12" height="250" fill="#141538"/>
+      <rect x="16" y="16" width="22" height="20" rx="5" fill="#FFD41D"/>
+      <rect x="20" y="20" width="4" height="5" rx="1" fill="#141538"/>
+      <rect x="20" y="27" width="4" height="5" rx="1" fill="#141538"/>
+      <rect x="26" y="19" width="4" height="9" rx="1" fill="#141538"/>
+      <rect x="32" y="24" width="4" height="8" rx="1" fill="#2847D8"/>
+      <text x="44" y="30" font-family="Segoe UI" font-size="11" font-weight="800" fill="#FFFFFF">Lemon<tspan fill="#FFD41D">Board</tspan></text>
+      <!-- Nav items -->
+      <rect x="12" y="54" width="104" height="22" rx="5" fill="#2847D8"/>
+      <text x="24" y="69" font-family="Segoe UI" font-size="8.5" font-weight="700" fill="#FFFFFF">Overview</text>
+      <text x="24" y="92" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">Clients</text>
+      <text x="24" y="112" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">Websites</text>
+      <text x="24" y="138" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">SEO Performance</text>
+      <text x="24" y="158" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">Keywords</text>
+      <text x="24" y="178" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">Technical Audits</text>
+      <text x="24" y="198" font-family="Segoe UI" font-size="8.5" fill="#FFD41D" font-weight="700">AI Analyst</text>
+      <text x="24" y="222" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">Tasks &amp; Reports</text>
+      <!-- Topbar -->
+      <rect x="128" y="0" width="552" height="42" rx="10" fill="#FFFFFF"/>
+      <rect x="128" y="30" width="552" height="12" fill="#FFFFFF"/>
+      <line x1="128" y1="42" x2="680" y2="42" stroke="#d8ddf0"/>
+      <text x="146" y="25" font-family="Segoe UI" font-size="11" font-weight="800" fill="#141538">Agency Overview</text>
+      <rect x="420" y="11" width="110" height="20" rx="5" fill="#eef1fd" stroke="#c7d1fb"/>
+      <text x="432" y="24" font-family="Segoe UI" font-size="7.5" font-weight="700" fill="#2847D8">Client: Active &#9662;</text>
+      <rect x="538" y="11" width="124" height="20" rx="5" fill="#eef1fd" stroke="#c7d1fb"/>
+      <text x="550" y="24" font-family="Segoe UI" font-size="7.5" font-weight="700" fill="#2847D8">rrcw.com.au &#9662;</text>
+      <!-- KPI row -->
+      <rect x="144" y="54" width="122" height="50" rx="8" fill="#FFFFFF" stroke="#d8ddf0"/>
+      <text x="156" y="70" font-family="Segoe UI" font-size="7.5" fill="#5e6485">ACTIVE CLIENTS</text>
+      <text x="156" y="92" font-family="Segoe UI" font-size="17" font-weight="900" fill="#141538">12</text>
+      <rect x="276" y="54" width="122" height="50" rx="8" fill="#FFFFFF" stroke="#d8ddf0"/>
+      <text x="288" y="70" font-family="Segoe UI" font-size="7.5" fill="#5e6485">WEBSITES</text>
+      <text x="288" y="92" font-family="Segoe UI" font-size="17" font-weight="900" fill="#141538">24</text>
+      <rect x="408" y="54" width="122" height="50" rx="8" fill="#FFFFFF" stroke="#d8ddf0"/>
+      <text x="420" y="70" font-family="Segoe UI" font-size="7.5" fill="#5e6485">KEYWORDS TOP 10</text>
+      <text x="420" y="92" font-family="Segoe UI" font-size="17" font-weight="900" fill="#147a4c">148</text>
+      <rect x="540" y="54" width="124" height="50" rx="8" fill="#FFFFFF" stroke="#d8ddf0"/>
+      <text x="552" y="70" font-family="Segoe UI" font-size="7.5" fill="#5e6485">AI CRITIC PASS</text>
+      <text x="552" y="92" font-family="Segoe UI" font-size="17" font-weight="900" fill="#2847D8">96%</text>
+      <!-- Score ring card -->
+      <rect x="144" y="116" width="210" height="118" rx="8" fill="#FFFFFF" stroke="#d8ddf0"/>
+      <text x="158" y="134" font-family="Segoe UI" font-size="8.5" font-weight="800" fill="#141538">Technical Health Score</text>
+      <circle cx="206" cy="182" r="36" fill="none" stroke="#e4e9fc" stroke-width="9"/>
+      <circle cx="206" cy="182" r="36" fill="none" stroke="#2847D8" stroke-width="9" stroke-dasharray="196 226" transform="rotate(-90 206 182)" stroke-linecap="round"/>
+      <text x="206" y="185" text-anchor="middle" font-family="Segoe UI" font-size="18" font-weight="900" fill="#141538">87</text>
+      <text x="206" y="198" text-anchor="middle" font-family="Segoe UI" font-size="7" fill="#5e6485">/ 100</text>
+      <rect x="260" y="156" width="80" height="16" rx="4" fill="#e6f6ee"/>
+      <text x="268" y="167" font-family="Segoe UI" font-size="7.2" font-weight="700" fill="#147a4c">0 Critical Issues</text>
+      <rect x="260" y="178" width="80" height="16" rx="4" fill="#fff8d4"/>
+      <text x="268" y="189" font-family="Segoe UI" font-size="7.2" font-weight="700" fill="#8a5a00">Cron Healthy</text>
+      <rect x="260" y="200" width="80" height="16" rx="4" fill="#eef1fd"/>
+      <text x="268" y="211" font-family="Segoe UI" font-size="7.2" font-weight="700" fill="#2847D8">GSC Synced</text>
+      <!-- Trend chart card -->
+      <rect x="366" y="116" width="298" height="118" rx="8" fill="#FFFFFF" stroke="#d8ddf0"/>
+      <text x="380" y="134" font-family="Segoe UI" font-size="8.5" font-weight="800" fill="#141538">Organic Clicks &amp; Visibility Trend</text>
+      <line x1="382" y1="210" x2="646" y2="210" stroke="#e3e7f5"/>
+      <line x1="382" y1="184" x2="646" y2="184" stroke="#eef1fa"/>
+      <line x1="382" y1="158" x2="646" y2="158" stroke="#eef1fa"/>
+      <rect x="394" y="188" width="22" height="22" rx="3" fill="#dce3fb"/>
+      <rect x="430" y="176" width="22" height="34" rx="3" fill="#c3cff9"/>
+      <rect x="466" y="166" width="22" height="44" rx="3" fill="#9eb2f5"/>
+      <rect x="502" y="158" width="22" height="52" rx="3" fill="#6b88ee"/>
+      <rect x="538" y="148" width="22" height="62" rx="3" fill="#2847D8"/>
+      <rect x="574" y="142" width="22" height="68" rx="3" fill="#141538"/>
+      <rect x="610" y="136" width="22" height="74" rx="3" fill="#FFD41D"/>
+      <path d="M405 184 L441 172 L477 161 L513 154 L549 144 L585 139 L621 131" fill="none" stroke="#147a4c" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="621" cy="131" r="4" fill="#147a4c"/>
+    </svg>
+  </div>
+
+  <div class="cover-features">
+    <div class="cf"><strong>10</strong><span>Core Modules</span></div>
+    <div class="cf"><strong>4</strong><span>RBAC Roles</span></div>
+    <div class="cf"><strong>5</strong><span>AI Critic Gates</span></div>
+    <div class="cf"><strong>3</strong><span>cPanel Crons</span></div>
+  </div>
+
+  <div class="cover-foot">
+    <div><span>Live Production URL</span><strong>https://lemonboard.paintingbydesignsydney.com.au</strong></div>
+    <div><span>Stack</span><strong>PHP 8.3 &middot; MySQL 8 &middot; React 19</strong></div>
+    <div><span>Edition</span><strong>Visual Guide v1.0</strong></div>
+  </div>
+</section>
+
+<!-- ===================== PAGE 2: ANATOMY & ROLES ===================== -->
+<section class="page">
+  <div class="ph">
+    <div class="ph-left"><span class="ph-num">1</span><h2>Annotated Screen Map &amp; Role Access</h2></div>
+    <span class="ph-tag">Start Here</span>
+  </div>
+
+  <p style="margin:0 0 6px;">Everything inside <strong>LemonBoard</strong> follows one consistent layout. Click the numbered callouts below to understand where every control lives:</p>
+
+  <div class="svg-box">
+    <svg viewBox="0 0 700 220" xmlns="http://www.w3.org/2000/svg">
+      <rect x="4" y="4" width="692" height="212" rx="10" fill="#f6f8fe" stroke="#c7d1ef" stroke-width="1.5"/>
+      <!-- Sidebar -->
+      <rect x="4" y="4" width="136" height="212" rx="10" fill="#141538"/>
+      <rect x="128" y="4" width="12" height="212" fill="#141538"/>
+      <text x="18" y="28" font-family="Segoe UI" font-size="11" font-weight="900" fill="#fff">Lemon<tspan fill="#FFD41D">Board</tspan></text>
+      <text x="18" y="50" font-family="Segoe UI" font-size="7" font-weight="700" fill="#8f98c7">WORKSPACE</text>
+      <text x="18" y="65" font-family="Segoe UI" font-size="8.2" fill="#fff">Overview  /</text>
+      <text x="18" y="79" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">Clients  /clients</text>
+      <text x="18" y="93" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">Websites  /websites</text>
+      <text x="18" y="107" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">Projects  /projects</text>
+      <text x="18" y="126" font-family="Segoe UI" font-size="7" font-weight="700" fill="#8f98c7">INTELLIGENCE</text>
+      <text x="18" y="140" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">SEO Perf  /seo-dashboard</text>
+      <text x="18" y="154" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">Keywords  /keywords</text>
+      <text x="18" y="168" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">Audits  /audits</text>
+      <text x="18" y="182" font-family="Segoe UI" font-size="8.2" fill="#FFD41D" font-weight="700">AI Analyst  /ai</text>
+      <text x="18" y="201" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">Tasks &amp; Reports</text>
+      <!-- Topbar -->
+      <rect x="140" y="4" width="556" height="44" fill="#fff" stroke="#d9def2"/>
+      <rect x="156" y="15" width="90" height="22" rx="5" fill="#f3f5fc" stroke="#d9def2"/>
+      <text x="166" y="29" font-family="Segoe UI" font-size="7.5" fill="#5e6485">Breadcrumb</text>
+      <rect x="276" y="13" width="276" height="26" rx="6" fill="#edf1ff" stroke="#2847D8" stroke-width="1.4"/>
+      <text x="290" y="29" font-family="Segoe UI" font-size="8" font-weight="800" fill="#2847D8">WORKSPACE  &#9656;  CLIENT  &#9656;  PROJECT / DOMAIN</text>
+      <circle cx="602" cy="26" r="11" fill="#f3f5fc" stroke="#d9def2"/>
+      <text x="598" y="30" font-family="Segoe UI" font-size="9" fill="#141538">&#128276;</text>
+      <rect x="620" y="15" width="66" height="22" rx="11" fill="#141538"/>
+      <text x="633" y="29" font-family="Segoe UI" font-size="7.5" font-weight="700" fill="#FFD41D">Account &#9662;</text>
+      <!-- Health Banner -->
+      <rect x="154" y="58" width="528" height="26" rx="6" fill="#fff8d4" stroke="#e9c845" stroke-width="1.2"/>
+      <text x="168" y="75" font-family="Segoe UI" font-size="8" font-weight="700" fill="#8a5a00">&#9888;  Admin Cron Health Banner — only appears if process_queue.php stops for &gt; 180 seconds</text>
+      <!-- Main Content -->
+      <rect x="154" y="94" width="528" height="108" rx="8" fill="#fff" stroke="#d9def2" stroke-dasharray="4 3"/>
+      <text x="418" y="142" text-anchor="middle" font-family="Segoe UI" font-size="11" font-weight="800" fill="#141538">Active Module Workspace</text>
+      <text x="418" y="158" text-anchor="middle" font-family="Segoe UI" font-size="8.2" fill="#5e6485">Auto-scopes every chart, audit, keyword, task, AI draft &amp; PDF report to the Client + Website selected above</text>
+      <!-- Numbered Callouts -->
+      <circle cx="72" cy="118" r="11" fill="#FFD41D" stroke="#141538" stroke-width="1.5"/>
+      <text x="72" y="122" text-anchor="middle" font-family="Segoe UI" font-size="9" font-weight="900" fill="#141538">1</text>
+      <circle cx="414" cy="12" r="10" fill="#FFD41D" stroke="#141538" stroke-width="1.5"/>
+      <text x="414" y="16" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="900" fill="#141538">2</text>
+      <circle cx="678" cy="70" r="10" fill="#FFD41D" stroke="#141538" stroke-width="1.5"/>
+      <text x="678" y="74" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="900" fill="#141538">3</text>
+      <circle cx="653" cy="39" r="10" fill="#FFD41D" stroke="#141538" stroke-width="1.5"/>
+      <text x="653" y="43" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="900" fill="#141538">4</text>
+      <circle cx="176" cy="148" r="10" fill="#FFD41D" stroke="#141538" stroke-width="1.5"/>
+      <text x="176" y="152" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="900" fill="#141538">5</text>
+    </svg>
+  </div>
+
+  <div class="g5">
+    <div class="card card-soft"><h4>1. Sidebar</h4><p>All modules by role. Collapse at bottom for wide tables.</p></div>
+    <div class="card card-soft"><h4>2. Context Bar</h4><p>Pick Client &rarr; Website to re-scope the entire app.</p></div>
+    <div class="card card-lemon"><h4>3. Cron Alert</h4><p>Warns leads immediately if cPanel queue stops.</p></div>
+    <div class="card card-soft"><h4>4. Account</h4><p>Profile, email, role badge &amp; Sign Out button.</p></div>
+    <div class="card card-soft"><h4>5. Workspace</h4><p>Tenant-isolated data for your active client only.</p></div>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>Who Can Do What? — Visual 4-Role Permission Matrix</div>
+  <div class="g4">
+    <div class="card card-navy"><h4>admin</h4><p>Full control: invites, role changes, account status, clients, audits, AI rules &amp; reports.</p></div>
+    <div class="card card-blue"><h4>seo_lead</h4><p>Manages clients, sites, tasks, alerts, reports, PDFs, draft &amp; global AI rule approvals.</p></div>
+    <div class="card card-green"><h4>analyst</h4><p>Runs audits, keywords, SEO perf, AI generation. Updates status on own assigned tasks.</p></div>
+    <div class="card card-soft"><h4>content_writer</h4><p>Uses keywords, AI briefs &amp; My Work tasks. Comments &amp; attaches URLs on own tasks.</p></div>
+  </div>
+
+  <table class="rm">
+    <thead>
+      <tr><th>Action / Module</th><th class="c">admin</th><th class="c">seo_lead</th><th class="c">analyst</th><th class="c">content_writer</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Overview, Clients (view), Websites (view), Keywords &amp; AI Analyst</td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td></tr>
+      <tr><td>SEO Performance &amp; Technical Audits (crawl, resolve, export)</td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-n"></span></td></tr>
+      <tr><td>Reports (build snapshot, generate PDF, approve for client)</td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-n"></span></td><td class="c"><span class="dot-n"></span></td></tr>
+      <tr><td>Create / Edit / Delete Clients, Websites, Competitors &amp; Projects</td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-n"></span></td><td class="c"><span class="dot-n"></span></td></tr>
+      <tr><td>Create / Edit / Assign / Delete Tasks + Alerts &amp; Workload</td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-n"></span></td><td class="c"><span class="dot-n"></span></td></tr>
+      <tr><td>Update <strong>status</strong>, comment &amp; attach URL on assigned tasks</td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td></tr>
+      <tr><td>Approve / Reject AI Research Drafts &amp; Global Learned Rules</td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-n"></span></td><td class="c"><span class="dot-n"></span></td></tr>
+      <tr><td>Invite new members, activate/deactivate accounts &amp; change roles</td><td class="c"><span class="dot-y">&#10003;</span></td><td class="c"><span class="dot-n"></span></td><td class="c"><span class="dot-n"></span></td><td class="c"><span class="dot-n"></span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="sub-h" style="margin-top:10px;"><span class="sub-dot"></span>Sign-In &amp; Security Flow</div>
+  <div class="svg-box">
+    <svg viewBox="0 0 700 84" xmlns="http://www.w3.org/2000/svg">
+      <rect x="8" y="16" width="122" height="52" rx="8" fill="#141538"/>
+      <text x="69" y="38" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="800" fill="#FFD41D">1. /login</text>
+      <text x="69" y="52" text-anchor="middle" font-family="Segoe UI" font-size="7.2" fill="#e5e9fa">Email + bcrypt check</text>
+      <path d="M132 42 L158 42" stroke="#2847D8" stroke-width="2.5" marker-end="url(#ar)"/>
+      <rect x="162" y="16" width="136" height="52" rx="8" fill="#fdebed" stroke="#be2634"/>
+      <text x="230" y="38" text-anchor="middle" font-family="Segoe UI" font-size="8.2" font-weight="800" fill="#be2634">5 Fails in 15 min?</text>
+      <text x="230" y="52" text-anchor="middle" font-family="Segoe UI" font-size="7.2" fill="#7d1f28">Auto-locked (rate limiter)</text>
+      <path d="M300 42 L326 42" stroke="#2847D8" stroke-width="2.5"/>
+      <rect x="330" y="16" width="166" height="52" rx="8" fill="#e6f6ee" stroke="#147a4c"/>
+      <text x="413" y="38" text-anchor="middle" font-family="Segoe UI" font-size="8.2" font-weight="800" fill="#147a4c">15m JWT + 30d Cookie</text>
+      <text x="413" y="52" text-anchor="middle" font-family="Segoe UI" font-size="7.2" fill="#145c3b">HttpOnly &middot; Secure &middot; SameSite=Strict</text>
+      <path d="M498 42 L524 42" stroke="#2847D8" stroke-width="2.5"/>
+      <rect x="528" y="16" width="162" height="52" rx="8" fill="#edf1ff" stroke="#2847D8"/>
+      <text x="609" y="38" text-anchor="middle" font-family="Segoe UI" font-size="8.2" font-weight="800" fill="#2847D8">Auto-Refresh &amp; Replay Guard</text>
+      <text x="609" y="52" text-anchor="middle" font-family="Segoe UI" font-size="7.2" fill="#2f3f8f">Revokes session if token reused</text>
+    </svg>
+  </div>
+</section>
+
+<!-- ===================== PAGE 3: JOURNEY + CLIENTS + WEBSITES ===================== -->
+<section class="page">
+  <div class="ph">
+    <div class="ph-left"><span class="ph-num">2</span><h2>10-Step Client Journey, Clients &amp; Websites</h2></div>
+    <span class="ph-tag">Onboarding</span>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>Your Complete Client Lifecycle (Follow 1 &rarr; 10)</div>
+  <div class="svg-box">
+    <svg viewBox="0 0 700 185" xmlns="http://www.w3.org/2000/svg">
+      <!-- Connecting path -->
+      <path d="M72 48 L628 48 C655 48 655 132 628 132 L72 132" fill="none" stroke="#c7d1fb" stroke-width="4" stroke-dasharray="6 4"/>
+      <!-- Row 1: steps 1-5 -->
+      <g font-family="Segoe UI" text-anchor="middle">
+        <rect x="14" y="18" width="116" height="60" rx="9" fill="#141538"/><circle cx="72" cy="18" r="10" fill="#FFD41D"/><text x="72" y="22" font-size="9" font-weight="900" fill="#141538">1</text>
+        <text x="72" y="45" font-size="8.6" font-weight="800" fill="#fff">Create Client</text><text x="72" y="59" font-size="6.8" fill="#c7cff0">Name, retainer, contact</text>
+
+        <rect x="152" y="18" width="116" height="60" rx="9" fill="#2847D8"/><circle cx="210" cy="18" r="10" fill="#FFD41D"/><text x="210" y="22" font-size="9" font-weight="900" fill="#141538">2</text>
+        <text x="210" y="45" font-size="8.6" font-weight="800" fill="#fff">Add Website</text><text x="210" y="59" font-size="6.8" fill="#dce3ff">AU / en-AU, CMS, geo</text>
+
+        <rect x="290" y="18" width="116" height="60" rx="9" fill="#141538"/><circle cx="348" cy="18" r="10" fill="#FFD41D"/><text x="348" y="22" font-size="9" font-weight="900" fill="#141538">3</text>
+        <text x="348" y="45" font-size="8.6" font-weight="800" fill="#fff">Competitors</text><text x="348" y="59" font-size="6.8" fill="#c7cff0">Rivals + High/Med/Low</text>
+
+        <rect x="428" y="18" width="116" height="60" rx="9" fill="#2847D8"/><circle cx="486" cy="18" r="10" fill="#FFD41D"/><text x="486" y="22" font-size="9" font-weight="900" fill="#141538">4</text>
+        <text x="486" y="45" font-size="8.6" font-weight="800" fill="#fff">Assign Team</text><text x="486" y="59" font-size="6.8" fill="#dce3ff">Invite &amp; link specialists</text>
+
+        <rect x="566" y="18" width="116" height="60" rx="9" fill="#141538"/><circle cx="624" cy="18" r="10" fill="#FFD41D"/><text x="624" y="22" font-size="9" font-weight="900" fill="#141538">5</text>
+        <text x="624" y="45" font-size="8.6" font-weight="800" fill="#fff">Run Audit</text><text x="624" y="59" font-size="6.8" fill="#c7cff0">Live crawl &amp; score 0-100</text>
+
+        <!-- Row 2: steps 10 <- 6 -->
+        <rect x="566" y="102" width="116" height="60" rx="9" fill="#2847D8"/><circle cx="624" cy="102" r="10" fill="#FFD41D"/><text x="624" y="106" font-size="9" font-weight="900" fill="#141538">6</text>
+        <text x="624" y="129" font-size="8.6" font-weight="800" fill="#fff">Keywords</text><text x="624" y="143" font-size="6.8" fill="#dce3ff">Ideas, CSV &amp; tracking</text>
+
+        <rect x="428" y="102" width="116" height="60" rx="9" fill="#141538"/><circle cx="486" cy="102" r="10" fill="#FFD41D"/><text x="486" y="106" font-size="9" font-weight="900" fill="#141538">7</text>
+        <text x="486" y="129" font-size="8.6" font-weight="800" fill="#fff">GSC &amp; Links</text><text x="486" y="143" font-size="6.8" fill="#c7cff0">Real clicks &amp; backlinks</text>
+
+        <rect x="290" y="102" width="116" height="60" rx="9" fill="#2847D8"/><circle cx="348" cy="102" r="10" fill="#FFD41D"/><text x="348" y="106" font-size="9" font-weight="900" fill="#141538">8</text>
+        <text x="348" y="129" font-size="8.6" font-weight="800" fill="#fff">Tasks Board</text><text x="348" y="143" font-size="6.8" fill="#dce3ff">Assign &amp; track to Done</text>
+
+        <rect x="152" y="102" width="116" height="60" rx="9" fill="#141538"/><circle cx="210" cy="102" r="10" fill="#FFD41D"/><text x="210" y="106" font-size="9" font-weight="900" fill="#141538">9</text>
+        <text x="210" y="129" font-size="8.6" font-weight="800" fill="#fff">AI Analyst</text><text x="210" y="143" font-size="6.8" fill="#c7cff0">Briefs &amp; train rules</text>
+
+        <rect x="14" y="102" width="116" height="60" rx="9" fill="#147a4c"/><circle cx="72" cy="102" r="10" fill="#FFD41D"/><text x="72" y="106" font-size="8.5" font-weight="900" fill="#141538">10</text>
+        <text x="72" y="129" font-size="8.6" font-weight="800" fill="#fff">PDF Report</text><text x="72" y="143" font-size="6.8" fill="#d9f5e6">Freeze, PDF &amp; approve</text>
+      </g>
+      <text x="350" y="178" text-anchor="middle" font-family="Segoe UI" font-size="7.3" font-weight="700" fill="#5e6485">Repeat steps 5 &rarr; 10 monthly &mdash; every audit, edit &amp; GSC outcome compounds your agency results</text>
+    </svg>
+  </div>
+
+  <div class="g2">
+    <div class="card">
+      <div class="sub-h" style="margin-top:0;"><span class="sub-dot"></span>Clients Module (<code>/clients</code>)</div>
+      <div class="svg-box" style="margin:5px 0; padding:6px;">
+        <svg viewBox="0 0 320 98" xmlns="http://www.w3.org/2000/svg">
+          <rect x="2" y="2" width="316" height="94" rx="6" fill="#fff" stroke="#d9def2"/>
+          <rect x="10" y="10" width="28" height="28" rx="14" fill="#2847D8"/>
+          <text x="24" y="28" text-anchor="middle" font-family="Segoe UI" font-size="10" font-weight="800" fill="#fff">RR</text>
+          <text x="46" y="22" font-family="Segoe UI" font-size="9" font-weight="800" fill="#141538">RR Car Wash Parramatta</text>
+          <text x="46" y="34" font-family="Segoe UI" font-size="6.8" fill="#5e6485">1 website &middot; 2 team members &middot; Active</text>
+          <rect x="240" y="14" width="66" height="18" rx="9" fill="#fff8d4" stroke="#f0d365"/>
+          <text x="273" y="26" text-anchor="middle" font-family="Segoe UI" font-size="6.8" font-weight="800" fill="#8a5a00">No audit yet</text>
+          <!-- Tabs -->
+          <rect x="10" y="48" width="46" height="15" rx="3" fill="#2847D8"/><text x="33" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" font-weight="700" fill="#fff">Overview</text>
+          <rect x="60" y="48" width="42" height="15" rx="3" fill="#eef1fd"/><text x="81" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Contacts</text>
+          <rect x="106" y="48" width="42" height="15" rx="3" fill="#eef1fd"/><text x="127" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Websites</text>
+          <rect x="152" y="48" width="34" height="15" rx="3" fill="#eef1fd"/><text x="169" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Team</text>
+          <rect x="190" y="48" width="34" height="15" rx="3" fill="#eef1fd"/><text x="207" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Notes</text>
+          <rect x="228" y="48" width="36" height="15" rx="3" fill="#eef1fd"/><text x="246" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Tasks</text>
+          <rect x="268" y="48" width="40" height="15" rx="3" fill="#eef1fd"/><text x="288" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Reports</text>
+          <rect x="10" y="70" width="298" height="18" rx="4" fill="#f6f8fe"/>
+          <text x="18" y="82" font-family="Segoe UI" font-size="6.6" fill="#5e6485">&#128274; Internal Notes stay agency-only &mdash; never shown to clients</text>
+        </svg>
+      </div>
+      <p style="margin-top:4px;"><strong>Key rules:</strong></p>
+      <ul style="margin:2px 0 0; padding-left:16px; font-size:7.6pt;">
+        <li>Retainer supports <code>Monthly</code>, <code>Quarterly</code>, <code>Annual</code>.</li>
+        <li><strong>Team tab:</strong> Admins invite (<em>Analyst, Writer, Lead</em>) &amp; deactivate; Leads assign.</li>
+        <li><strong>Notes:</strong> stamped in local <code>DD/MM/YYYY, HH:mm</code>.</li>
+        <li>Deleting a client removes its sites, keywords, tasks &amp; reports.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="sub-h" style="margin-top:0;"><span class="sub-dot"></span>Websites &amp; Competitors (<code>/websites</code>)</div>
+      <div class="svg-box" style="margin:5px 0; padding:6px;">
+        <svg viewBox="0 0 320 98" xmlns="http://www.w3.org/2000/svg">
+          <rect x="2" y="2" width="316" height="94" rx="6" fill="#fff" stroke="#d9def2"/>
+          <text x="14" y="20" font-family="Segoe UI" font-size="8.2" font-weight="800" fill="#141538">Default Targeting (AU-Ready)</text>
+          <rect x="14" y="28" width="90" height="22" rx="4" fill="#edf1ff"/><text x="22" y="42" font-family="Segoe UI" font-size="7" font-weight="700" fill="#2847D8">&#127462;&#127482; Australia</text>
+          <rect x="112" y="28" width="76" height="22" rx="4" fill="#edf1ff"/><text x="122" y="42" font-family="Segoe UI" font-size="7" font-weight="700" fill="#2847D8">en-AU</text>
+          <rect x="196" y="28" width="110" height="22" rx="4" fill="#edf1ff"/><text x="206" y="42" font-family="Segoe UI" font-size="7" font-weight="700" fill="#2847D8">Google Search</text>
+          <line x1="14" y1="60" x2="306" y2="60" stroke="#e4e8f7"/>
+          <text x="14" y="75" font-family="Segoe UI" font-size="7.4" font-weight="700" fill="#141538">Competitor: rivalwash.example</text>
+          <rect x="14" y="80" width="36" height="11" rx="5" fill="#fdebed"/><text x="32" y="88" text-anchor="middle" font-family="Segoe UI" font-size="6" font-weight="800" fill="#be2634">HIGH</text>
+          <rect x="56" y="80" width="116" height="11" rx="5" fill="#fff8d4"/><text x="114" y="88" text-anchor="middle" font-family="Segoe UI" font-size="6" font-weight="800" fill="#8a5a00">Manual watchlist (unverified)</text>
+        </svg>
+      </div>
+      <p style="margin-top:4px;"><strong>Honesty rule:</strong></p>
+      <ul style="margin:2px 0 0; padding-left:16px; font-size:7.6pt;">
+        <li>Add multiple comma-separated locations (e.g. <code>Parramatta NSW 2150</code>).</li>
+        <li>Manual competitors are <strong>never</strong> counted as verified rankings or backlinks.</li>
+        <li>Use <code>Projects &amp; Team</code> (<code>/projects</code>) for combined setup.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== PAGE 4: TECHNICAL AUDITS ===================== -->
+<section class="page">
+  <div class="ph">
+    <div class="ph-left"><span class="ph-num">3</span><h2>Technical Audits &amp; SSRF-Hardened Crawler</h2></div>
+    <span class="ph-tag">/audits</span>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>How a Live Crawl Runs (Zero Browser Timeouts)</div>
+  <div class="svg-box">
+    <svg viewBox="0 0 700 92" xmlns="http://www.w3.org/2000/svg">
+      <g font-family="Segoe UI" text-anchor="middle">
+        <rect x="8" y="16" width="108" height="58" rx="8" fill="#2847D8"/>
+        <text x="62" y="40" font-size="8.2" font-weight="800" fill="#fff">Run Audit</text>
+        <text x="62" y="54" font-size="6.8" fill="#dce3ff">Returns 202 fast</text>
+        <path d="M118 45 L140 45" stroke="#141538" stroke-width="2.2"/>
+        <rect x="142" y="16" width="114" height="58" rx="8" fill="#141538"/>
+        <text x="199" y="40" font-size="8.2" font-weight="800" fill="#FFD41D">MySQL Queue</text>
+        <text x="199" y="54" font-size="6.8" fill="#cfd6f7">SKIP LOCKED claim</text>
+        <path d="M258 45 L280 45" stroke="#141538" stroke-width="2.2"/>
+        <rect x="282" y="16" width="128" height="58" rx="8" fill="#fff8d4" stroke="#e4c245" stroke-width="1.3"/>
+        <text x="346" y="40" font-size="8" font-weight="800" fill="#7a5600">SafeHttpClient</text>
+        <text x="346" y="53" font-size="6.5" fill="#7a5600">SSRF block &middot; robots.txt</text>
+        <text x="346" y="63" font-size="6.5" fill="#7a5600">5MB cap &middot; 5 hops &middot; 10s</text>
+        <path d="M412 45 L434 45" stroke="#141538" stroke-width="2.2"/>
+        <rect x="436" y="16" width="120" height="58" rx="8" fill="#edf1ff" stroke="#2847D8" stroke-width="1.3"/>
+        <text x="496" y="40" font-size="8.2" font-weight="800" fill="#2847D8">DomAnalyzer</text>
+        <text x="496" y="54" font-size="6.6" fill="#2f3f8f">Pixels, H1, Schema, Hash</text>
+        <path d="M558 45 L580 45" stroke="#141538" stroke-width="2.2"/>
+        <rect x="582" y="16" width="110" height="58" rx="8" fill="#147a4c"/>
+        <text x="637" y="40" font-size="8.2" font-weight="800" fill="#fff">Score 0&ndash;100</text>
+        <text x="637" y="54" font-size="6.8" fill="#d9f5e6">Synced app-wide</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>SERP Pixel-Width Measurement Rulers (Exact Arial Rendering)</div>
+  <div class="svg-box">
+    <svg viewBox="0 0 700 108" xmlns="http://www.w3.org/2000/svg">
+      <!-- Title Ruler -->
+      <text x="14" y="18" font-family="Segoe UI" font-size="8.5" font-weight="800" fill="#141538">SEO Title Tag Width (Arial 20px)</text>
+      <rect x="14" y="25" width="180" height="20" rx="4" fill="#fdebed" stroke="#be2634"/>
+      <text x="104" y="38" text-anchor="middle" font-family="Segoe UI" font-size="7" font-weight="700" fill="#be2634">Too short (&lt; 280px)</text>
+      <rect x="198" y="25" width="304" height="20" rx="4" fill="#e6f6ee" stroke="#147a4c" stroke-width="1.4"/>
+      <text x="350" y="38" text-anchor="middle" font-family="Segoe UI" font-size="7.5" font-weight="800" fill="#147a4c">&#10003; IDEAL SERP FIT: 280px &ndash; 580px</text>
+      <rect x="506" y="25" width="180" height="20" rx="4" fill="#fdebed" stroke="#be2634"/>
+      <text x="596" y="38" text-anchor="middle" font-family="Segoe UI" font-size="7" font-weight="700" fill="#be2634">Truncated (&gt; 580px)</text>
+      <!-- Meta Ruler -->
+      <text x="14" y="68" font-family="Segoe UI" font-size="8.5" font-weight="800" fill="#141538">Meta Description Width (Arial 14px &middot; Must be a complete sentence, no ...)</text>
+      <rect x="14" y="75" width="160" height="20" rx="4" fill="#fdebed" stroke="#be2634"/>
+      <text x="94" y="88" text-anchor="middle" font-family="Segoe UI" font-size="7" font-weight="700" fill="#be2634">Too short (&lt; 430px)</text>
+      <rect x="178" y="75" width="344" height="20" rx="4" fill="#e6f6ee" stroke="#147a4c" stroke-width="1.4"/>
+      <text x="350" y="88" text-anchor="middle" font-family="Segoe UI" font-size="7.5" font-weight="800" fill="#147a4c">&#10003; IDEAL SERP FIT: 430px &ndash; 920px</text>
+      <rect x="526" y="75" width="160" height="20" rx="4" fill="#fdebed" stroke="#be2634"/>
+      <text x="606" y="88" text-anchor="middle" font-family="Segoe UI" font-size="7" font-weight="700" fill="#be2634">Truncated (&gt; 920px)</text>
+    </svg>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>8 Deterministic Audit Check Categories</div>
+  <div class="g4">
+    <div class="card card-soft"><h4>HTTP &amp; Redirects</h4><p>2xx/3xx/4xx/5xx status codes &amp; hop chains.</p></div>
+    <div class="card card-soft"><h4>Titles &amp; Metas</h4><p>Exact Arial pixel width &amp; missing tags.</p></div>
+    <div class="card card-soft"><h4>H1 &amp; Headings</h4><p>Missing H1, duplicates, H2&ndash;H6 outline.</p></div>
+    <div class="card card-soft"><h4>Word Count</h4><p>Thin content &lt; 250w with SPA/CSR guard.</p></div>
+    <div class="card card-soft"><h4>Canonicals</h4><p>Self, cross-domain, missing &amp; loops.</p></div>
+    <div class="card card-soft"><h4>JSON-LD Schema</h4><p>Valid JSON, <code>@context</code> &amp; <code>@type</code>.</p></div>
+    <div class="card card-soft"><h4>Links &amp; Images</h4><p>Internal/external counts &amp; missing <code>alt</code>.</p></div>
+    <div class="card card-soft"><h4>Duplicate Hash</h4><p>Clusters identical <code>content_hash</code> pages.</p></div>
+  </div>
+
+  <div class="g3">
+    <div class="card card-blue"><h4>Resolve &amp; Reopen</h4><p>Filter by severity (Critical / High / Medium / Low). Resolving updates <code>issues_resolved</code> inside client Reports automatically.</p></div>
+    <div class="card card-lemon"><h4>1-Click Create Task</h4><p>Send any broken check straight into the Tasks board pre-filled with the exact URL and fix recommendation.</p></div>
+    <div class="card card-green"><h4>Private Exports &amp; Share</h4><p>Download <strong>CSV / HTML / PDF</strong> from <code>storage/exports/</code> or create a tokenized <code>/share/audit/{token}</code> link with OpenGraph preview.</p></div>
+  </div>
+</section>
+
+<!-- ===================== PAGE 5: KEYWORDS & KD ===================== -->
+<section class="page">
+  <div class="ph">
+    <div class="ph-left"><span class="ph-num">4</span><h2>Keywords, KD Formula &amp; CSV Import</h2></div>
+    <span class="ph-tag">/keywords</span>
+  </div>
+
+  <div class="g3">
+    <div class="card card-blue"><h4>Tab 1: Tracked Keywords</h4><p>Virtualized <strong>50,000+ row grid</strong>, debounced <code>?kwFilter=</code> search, intent filter chips, On-page Match badges, inline Edit/Delete &amp; duplicate <code>409</code> warnings inside modal.</p></div>
+    <div class="card card-lemon"><h4>Tab 2: Research Ideas</h4><p>Auto-defaults to website country (<code>Australia</code>). Live DataForSEO metrics cached <strong>30 days ($0 repeat cost)</strong> or honest Site Crawl fallback.</p></div>
+    <div class="card card-green"><h4>Tab 3: Import &amp; Export</h4><p>Multiline-safe CSV import (2 MB / 5,000 rows), real dated rankings, clearly labeled <strong>Sample 30/90d</strong> chart demo, formula-safe Export CSV.</p></div>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>Visual Breakdown: Deterministic SEO Difficulty (KD 0&ndash;100)</div>
+  <div class="svg-box">
+    <svg viewBox="0 0 700 72" xmlns="http://www.w3.org/2000/svg">
+      <rect x="14" y="14" width="302" height="30" rx="5" fill="#141538"/>
+      <rect x="319" y="14" width="168" height="30" rx="5" fill="#2847D8"/>
+      <rect x="490" y="14" width="97" height="30" rx="5" fill="#FFD41D"/>
+      <rect x="590" y="14" width="96" height="30" rx="5" fill="#147a4c"/>
+      <g font-family="Segoe UI" text-anchor="middle" font-weight="800" font-size="8.2">
+        <text x="165" y="33" fill="#fff">45%  log(Referring Domains)</text>
+        <text x="403" y="33" fill="#fff">25%  Domain Rank</text>
+        <text x="538" y="33" fill="#141538">15%  Exact Title</text>
+        <text x="638" y="33" fill="#fff">15%  Homepage</text>
+      </g>
+      <text x="350" y="61" text-anchor="middle" font-family="Segoe UI" font-size="7.4" fill="#5e6485">Computed deterministically from the live Top-10 organic SERP &mdash; zero LLM guessing</text>
+    </svg>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>Research Ideas Decision Flow</div>
+  <div class="svg-box">
+    <svg viewBox="0 0 700 94" xmlns="http://www.w3.org/2000/svg">
+      <g font-family="Segoe UI" text-anchor="middle">
+        <rect x="14" y="24" width="138" height="46" rx="8" fill="#141538"/>
+        <text x="83" y="45" font-size="8.2" font-weight="800" fill="#fff">Enter Seed Keyword</text>
+        <text x="83" y="59" font-size="6.8" fill="#FFD41D">e.g. ceramic coating</text>
+        <path d="M154 47 L180 47" stroke="#2847D8" stroke-width="2.2"/>
+        <polygon points="245,10 318,47 245,84 172,47" fill="#fff8d4" stroke="#e4c245" stroke-width="1.5"/>
+        <text x="245" y="44" font-size="7.2" font-weight="800" fill="#7a5600">DataForSEO</text>
+        <text x="245" y="55" font-size="7.2" font-weight="800" fill="#7a5600">in env.php?</text>
+        <!-- Yes branch -->
+        <path d="M318 35 L368 25" stroke="#147a4c" stroke-width="2"/>
+        <text x="342" y="22" font-size="6.8" font-weight="800" fill="#147a4c">YES</text>
+        <rect x="372" y="6" width="166" height="36" rx="7" fill="#e6f6ee" stroke="#147a4c"/>
+        <text x="455" y="22" font-size="7.8" font-weight="800" fill="#147a4c">Live Volume, CPC &amp; KD</text>
+        <text x="455" y="34" font-size="6.5" fill="#145c3b">30-day MySQL cache ($0 repeats)</text>
+        <!-- No branch -->
+        <path d="M318 59 L368 69" stroke="#2847D8" stroke-width="2"/>
+        <text x="342" y="75" font-size="6.8" font-weight="800" fill="#2847D8">NO</text>
+        <rect x="372" y="52" width="166" height="36" rx="7" fill="#edf1ff" stroke="#2847D8"/>
+        <text x="455" y="68" font-size="7.8" font-weight="800" fill="#2847D8">Site Crawl Ideas Fallback</text>
+        <text x="455" y="80" font-size="6.5" fill="#2f3f8f">From site pages (volume stays empty)</text>
+        <!-- Track button -->
+        <path d="M540 24 L568 47 M540 70 L568 47" stroke="#141538" stroke-width="2"/>
+        <rect x="570" y="24" width="118" height="46" rx="8" fill="#2847D8"/>
+        <text x="629" y="45" font-size="8.2" font-weight="800" fill="#fff">Click Track</text>
+        <text x="629" y="59" font-size="6.8" fill="#dce3ff">Moves to Tracked list</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="g2">
+    <div>
+      <div class="sub-h"><span class="sub-dot"></span>Keywords CSV Template</div>
+      <pre>keyword,intent,location,device,searchVolume
+ceramic coating parramatta,commercial,Australia,desktop,320
+car detailing sydney,commercial,Australia,desktop,880</pre>
+      <div class="sub-h"><span class="sub-dot"></span>Ranking History CSV Template</div>
+      <pre>keyword,position,date
+ceramic coating parramatta,8,2026-12-20
+car detailing sydney,14,2026-12-20</pre>
+    </div>
+    <div>
+      <div class="sub-h"><span class="sub-dot"></span>Ranking History Chart (Lower = Better!)</div>
+      <div class="svg-box" style="padding:8px;">
+        <svg viewBox="0 0 320 112" xmlns="http://www.w3.org/2000/svg">
+          <text x="12" y="14" font-family="Segoe UI" font-size="7.5" font-weight="800" fill="#141538">Position #1 at top (improved +9 spots!)</text>
+          <line x1="32" y1="26" x2="306" y2="26" stroke="#e4e8f7"/>
+          <line x1="32" y1="56" x2="306" y2="56" stroke="#e4e8f7"/>
+          <line x1="32" y1="86" x2="306" y2="86" stroke="#e4e8f7"/>
+          <text x="14" y="29" font-family="Segoe UI" font-size="6.5" fill="#5e6485">#1</text>
+          <text x="10" y="59" font-family="Segoe UI" font-size="6.5" fill="#5e6485">#10</text>
+          <text x="10" y="89" font-family="Segoe UI" font-size="6.5" fill="#5e6485">#20</text>
+          <polyline points="42,84 94,76 146,68 198,55 250,42 296,34" fill="none" stroke="#2847D8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="42" cy="84" r="3.5" fill="#141538"/><circle cx="146" cy="68" r="3.5" fill="#2847D8"/><circle cx="296" cy="34" r="4.5" fill="#147a4c"/>
+          <text x="296" y="102" text-anchor="end" font-family="Segoe UI" font-size="6.5" font-weight="700" fill="#147a4c">Sample charts stay separate from GSC KPIs</text>
+        </svg>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== PAGE 6: PERFORMANCE & TASKS ===================== -->
+<section class="page">
+  <div class="ph">
+    <div class="ph-left"><span class="ph-num">5</span><h2>SEO Performance, Share of Voice &amp; Tasks</h2></div>
+    <span class="ph-tag">/seo-dashboard &middot; /tasks</span>
+  </div>
+
+  <div class="g2">
+    <div>
+      <div class="sub-h"><span class="sub-dot"></span>Honest Telemetry Priority (Zero Fake Numbers)</div>
+      <div class="svg-box">
+        <svg viewBox="0 0 320 120" xmlns="http://www.w3.org/2000/svg">
+          <g font-family="Segoe UI">
+            <rect x="12" y="8" width="296" height="30" rx="6" fill="#147a4c"/>
+            <text x="24" y="21" font-size="7.5" font-weight="900" fill="#FFD41D">PRIORITY 1</text>
+            <text x="24" y="32" font-size="7.8" font-weight="700" fill="#fff">Imported page_metrics CSV (search_console)</text>
+            <rect x="28" y="45" width="264" height="30" rx="6" fill="#2847D8"/>
+            <text x="40" y="58" font-size="7.5" font-weight="900" fill="#FFD41D">PRIORITY 2</text>
+            <text x="40" y="69" font-size="7.8" font-weight="700" fill="#fff">Live GSC API snapshots (auto-linked!)</text>
+            <rect x="44" y="82" width="232" height="30" rx="6" fill="#f1f3fb" stroke="#b9c1df"/>
+            <text x="160" y="95" text-anchor="middle" font-size="7.4" font-weight="800" fill="#141538">Neither available yet?</text>
+            <text x="160" y="106" text-anchor="middle" font-size="7.2" fill="#5e6485">Displays "Not available" / &mdash; honestly</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+    <div>
+      <div class="sub-h"><span class="sub-dot"></span>Share of Voice Rule (No Fake 100%!)</div>
+      <div class="svg-box">
+        <svg viewBox="0 0 320 120" xmlns="http://www.w3.org/2000/svg">
+          <!-- Valid donut -->
+          <circle cx="80" cy="54" r="30" fill="none" stroke="#e4e8f7" stroke-width="14"/>
+          <circle cx="80" cy="54" r="30" fill="none" stroke="#2847D8" stroke-width="14" stroke-dasharray="104 189" transform="rotate(-90 80 54)"/>
+          <circle cx="80" cy="54" r="30" fill="none" stroke="#FFD41D" stroke-width="14" stroke-dasharray="56 189" stroke-dashoffset="-104" transform="rotate(-90 80 54)"/>
+          <circle cx="80" cy="54" r="30" fill="none" stroke="#141538" stroke-width="14" stroke-dasharray="29 189" stroke-dashoffset="-160" transform="rotate(-90 80 54)"/>
+          <text x="80" y="57" text-anchor="middle" font-family="Segoe UI" font-size="7.5" font-weight="900" fill="#141538">SoV</text>
+          <text x="80" y="101" text-anchor="middle" font-family="Segoe UI" font-size="7.2" font-weight="800" fill="#147a4c">&#10003; Own + Rival Ranked</text>
+          <text x="80" y="112" text-anchor="middle" font-family="Segoe UI" font-size="6.4" fill="#5e6485">True comparative share</text>
+          <!-- Empty state donut -->
+          <circle cx="240" cy="54" r="30" fill="none" stroke="#d9def2" stroke-width="14" stroke-dasharray="6 4"/>
+          <text x="240" y="57" text-anchor="middle" font-family="Segoe UI" font-size="7" font-weight="800" fill="#5e6485">No Data</text>
+          <text x="240" y="101" text-anchor="middle" font-family="Segoe UI" font-size="7.2" font-weight="800" fill="#8a5a00">Manual Rival Only</text>
+          <text x="240" y="112" text-anchor="middle" font-family="Segoe UI" font-size="6.4" fill="#5e6485">Shows empty state (no 100%)</text>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="g2">
+    <pre>date,url,clicks,impressions,ctr,position,organicSessions
+2026-12-20,https://rrcw.com.au/,42,420,10%,3.5,48</pre>
+    <pre>sourceUrl,targetUrl,anchorText,domainAuthority,isDofollow
+https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>Visual Kanban Board &amp; Unified Status Names (<code>/tasks</code>)</div>
+  <div class="kanban">
+    <div class="kcol">
+      <div class="khd" style="background:#eef1fd; color:#2847D8;"><span>To do</span><span>1</span></div>
+      <div class="kcard"><strong>Fix meta pixel width</strong><span class="pill p-red">Urgent</span> <span style="color:#5e6485;">Due today</span></div>
+    </div>
+    <div class="kcol">
+      <div class="khd" style="background:#fff8d4; color:#8a5a00;"><span>In progress</span><span>1</span></div>
+      <div class="kcard"><strong>Add Service JSON-LD</strong><span class="pill p-lemon">High</span> <span style="color:#5e6485;">&#128172; 2 &middot; &#128206; 1</span></div>
+    </div>
+    <div class="kcol">
+      <div class="khd" style="background:#fdebed; color:#be2634;"><span>Blocked</span><span>1</span></div>
+      <div class="kcard"><strong>GSC access grant</strong><span class="pill p-blue">Medium</span> <span style="color:#be2634;">Waiting client</span></div>
+    </div>
+    <div class="kcol">
+      <div class="khd" style="background:#e6f6ee; color:#147a4c;"><span>Done</span><span>1</span></div>
+      <div class="kcard"><strong>Sitemap cleanup</strong><span class="pill p-green">Complete</span></div>
+    </div>
+  </div>
+  <div class="g4">
+    <div class="card card-soft"><h4>5 Views</h4><p><strong>List, Board, My work, Workload &amp; Alerts</strong> in one module.</p></div>
+    <div class="card card-blue"><h4>RBAC Safe</h4><p>Analysts/Writers update <strong>only status</strong> + comments on own tasks.</p></div>
+    <div class="card card-lemon"><h4>Auto Alerts</h4><p>Past deadlines create open overdue Alerts automatically.</p></div>
+    <div class="card card-green"><h4>Thread Persist</h4><p>Comments &amp; <code>https://</code> URL attachments survive refreshes.</p></div>
+  </div>
+</section>
+
+<!-- ===================== PAGE 7: AI SELF-LEARNING ENGINE ===================== -->
+<section class="page">
+  <div class="ph">
+    <div class="ph-left"><span class="ph-num">6</span><h2>AI Analyst &amp; Closed-Loop Self-Learning Engine</h2></div>
+    <span class="ph-tag">/ai</span>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>How LemonBoard Gets Smarter Every Single Week</div>
+  <div class="svg-box">
+    <svg viewBox="0 0 700 176" xmlns="http://www.w3.org/2000/svg">
+      <g font-family="Segoe UI" text-anchor="middle">
+        <!-- Top row -->
+        <rect x="14" y="16" width="142" height="58" rx="9" fill="#141538"/>
+        <text x="85" y="38" font-size="8.4" font-weight="800" fill="#FFD41D">1. Context + Memory</text>
+        <text x="85" y="51" font-size="6.6" fill="#cfd6f7">Top 5 Learned Rules</text>
+        <text x="85" y="62" font-size="6.6" fill="#cfd6f7">+ 2 Golden Episodes + DOM</text>
+        <path d="M158 45 L186 45" stroke="#2847D8" stroke-width="2.5"/>
+        <rect x="188" y="16" width="142" height="58" rx="9" fill="#2847D8"/>
+        <text x="259" y="38" font-size="8.4" font-weight="800" fill="#fff">2. LLM Draft</text>
+        <text x="259" y="52" font-size="6.7" fill="#dce3ff">Strict JSON brief, meta,</text>
+        <text x="259" y="63" font-size="6.7" fill="#dce3ff">H1, body &amp; JSON-LD</text>
+        <path d="M332 45 L360 45" stroke="#2847D8" stroke-width="2.5"/>
+        <rect x="362" y="16" width="150" height="58" rx="9" fill="#fff8d4" stroke="#e4c245" stroke-width="1.5"/>
+        <text x="437" y="38" font-size="8.4" font-weight="800" fill="#7a5600">3. Pre-Flight Critic</text>
+        <text x="437" y="52" font-size="6.7" fill="#7a5600">5 Hard Gates (score &ge; 90)</text>
+        <text x="437" y="63" font-size="6.7" fill="#be2634">Score &lt; 90 &rarr; Self-Repair &times;2</text>
+        <path d="M514 45 L542 45" stroke="#147a4c" stroke-width="2.5"/>
+        <rect x="544" y="16" width="142" height="58" rx="9" fill="#147a4c"/>
+        <text x="615" y="38" font-size="8.4" font-weight="800" fill="#fff">4. Team Card</text>
+        <text x="615" y="52" font-size="6.7" fill="#d9f5e6">Approve Live &middot; Edit Diff</text>
+        <text x="615" y="63" font-size="6.7" fill="#d9f5e6">or 1-Click Reject Chip</text>
+        <!-- Return loop arrows -->
+        <path d="M615 76 L615 104" stroke="#141538" stroke-width="2.2"/>
+        <!-- Bottom row -->
+        <rect x="404" y="106" width="282" height="56" rx="9" fill="#edf1ff" stroke="#2847D8" stroke-width="1.3"/>
+        <text x="545" y="127" font-size="8.4" font-weight="800" fill="#2847D8">5. 03:00 AM Cron (train_agent.php)</text>
+        <text x="545" y="140" font-size="6.8" fill="#2f3f8f">Distills edits/rejects &rarr; vector rules (dedupe &ge; 0.90)</text>
+        <text x="545" y="151" font-size="6.8" fill="#2f3f8f">Global (*) rules wait for Lead/Admin approval</text>
+        <path d="M402 134 L366 134" stroke="#2847D8" stroke-width="2.2"/>
+        <rect x="82" y="106" width="282" height="56" rx="9" fill="#e6f6ee" stroke="#147a4c" stroke-width="1.3"/>
+        <text x="223" y="127" font-size="8.4" font-weight="800" fill="#147a4c">6. 02:00 AM Cron (gsc_outcomes.php)</text>
+        <text x="223" y="140" font-size="6.8" fill="#145c3b">Checks Day 14 &amp; Day 28 GSC lift (&minus;10 to +10 reward)</text>
+        <text x="223" y="151" font-size="6.8" fill="#145c3b">Wins +0.15 &middot; Losses &minus;0.30 &middot; Recalibrates Spearman &rho;</text>
+        <path d="M80 134 L48 134 L48 76" fill="none" stroke="#147a4c" stroke-width="2.2" stroke-dasharray="5 3"/>
+      </g>
+    </svg>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>The 5 Hard Pre-Flight Critic Gates (Zero Hallucinations Allowed)</div>
+  <div class="g5">
+    <div class="card card-blue"><h4>Gate 1: Pixels</h4><p>Title <code>280&ndash;580px</code> + stem. Meta <code>430&ndash;920px</code>, full sentence (no <code>...</code>).</p></div>
+    <div class="card card-red"><h4>Gate 2: Truth</h4><p>Exact metric match, no false DOM claims, <strong>no internal client name leak</strong>, matching URL host &amp; JSON-LD desc.</p></div>
+    <div class="card card-lemon"><h4>Gate 3: Format</h4><p>Proposed page format matches dominant Top-5 SERP format.</p></div>
+    <div class="card card-green"><h4>Gate 4: Entities</h4><p>Covers &ge; 80% of Top-5 competitor entities with &le; 2.5% density.</p></div>
+    <div class="card card-navy"><h4>Gate 5: Schema</h4><p>Valid <code>json_decode()</code> JSON-LD with <code>schema.org</code> &amp; <code>@type</code>.</p></div>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>1-Click Reject Reason Chips</div>
+  <div class="chip-bar">
+    <span class="chip">Wrong search intent</span>
+    <span class="chip">Inaccurate metric</span>
+    <span class="chip">Keyword stuffed</span>
+    <span class="chip">Missed SERP competitor angle</span>
+    <span class="chip">Invalid technical fix</span>
+    <span class="chip">Brand tone mismatch</span>
+  </div>
+
+  <div class="g2">
+    <div class="card card-soft">
+      <h4>Learning Intelligence Dashboard</h4>
+      <p>Tracks weekly <strong>First-Pass Approval Rate %</strong>, <strong>14d/28d GSC Lift</strong>, the <strong>Global Rule Approval Queue</strong> (<code>admin</code>/<code>seo_lead</code>), and live <strong>Industry Scoring Weights</strong> calibrated via Spearman rank correlation (<code>&rho;</code>).</p>
+    </div>
+    <div class="card card-soft">
+      <h4>Research Drafts (Evidence Mode)</h4>
+      <p>Works even before an LLM API key is added! 6 workflows (<em>Keyword expansion, Backlink prospects, Ranking explanation, Content brief, Audit summary, Report summary</em>) strictly isolated per client with Approve / Reject review.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== PAGE 8: REPORTS + CPANEL ARCHITECTURE ===================== -->
+<section class="page">
+  <div class="ph">
+    <div class="ph-left"><span class="ph-num">7</span><h2>Client Reports &amp; cPanel Architecture</h2></div>
+    <span class="ph-tag">/reports &middot; Ops</span>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>Client Report Pipeline (<code>admin</code> &amp; <code>seo_lead</code>)</div>
+  <div class="svg-box">
+    <svg viewBox="0 0 700 100" xmlns="http://www.w3.org/2000/svg">
+      <g font-family="Segoe UI" text-anchor="middle">
+        <rect x="12" y="20" width="144" height="60" rx="8" fill="#edf1ff" stroke="#2847D8"/>
+        <text x="84" y="42" font-size="8.2" font-weight="800" fill="#2847D8">1. Build Report</text>
+        <text x="84" y="55" font-size="6.8" fill="#2f3f8f">Scoped to Client + Website</text>
+        <text x="84" y="66" font-size="6.6" fill="#5e6485">Unaudited = "No audit yet"</text>
+        <path d="M158 50 L186 50" stroke="#141538" stroke-width="2.2"/>
+        <rect x="188" y="20" width="150" height="60" rx="8" fill="#fff8d4" stroke="#e4c245"/>
+        <text x="263" y="42" font-size="8.2" font-weight="800" fill="#7a5600">2. Internal Draft</text>
+        <text x="263" y="55" font-size="6.8" fill="#7a5600">Traffic &middot; Keywords &middot; Score</text>
+        <text x="263" y="66" font-size="6.6" fill="#7a5600">Resolved Issues &middot; Tasks</text>
+        <path d="M340 50 L368 50" stroke="#141538" stroke-width="2.2"/>
+        <rect x="370" y="20" width="146" height="60" rx="8" fill="#141538"/>
+        <text x="443" y="42" font-size="8.2" font-weight="800" fill="#FFD41D">3. Generate PDF</text>
+        <text x="443" y="55" font-size="6.8" fill="#dce3ff">Multi-page %PDF-1.4</text>
+        <text x="443" y="66" font-size="6.6" fill="#b4bde6">Download PDF ready</text>
+        <path d="M518 50 L546 50" stroke="#147a4c" stroke-width="2.2"/>
+        <rect x="548" y="20" width="140" height="60" rx="8" fill="#147a4c"/>
+        <text x="618" y="42" font-size="8.2" font-weight="800" fill="#fff">4. Approve</text>
+        <text x="618" y="55" font-size="6.8" fill="#d9f5e6">Approved for client</text>
+        <text x="618" y="66" font-size="6.6" fill="#d9f5e6">Timestamped history</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>Live Single-Folder cPanel Architecture (<code>lemonboard.paintingbydesignsydney.com.au</code>)</div>
+  <div class="svg-box">
+    <svg viewBox="0 0 700 182" xmlns="http://www.w3.org/2000/svg">
+      <!-- Outer domain folder -->
+      <rect x="10" y="10" width="446" height="162" rx="10" fill="#fff" stroke="#141538" stroke-width="2"/>
+      <rect x="10" y="10" width="446" height="24" rx="8" fill="#141538"/>
+      <text x="22" y="26" font-family="Consolas" font-size="8.2" font-weight="700" fill="#FFD41D">/home2/paintingbydesign/lemonboard.paintingbydesignsydney.com.au/</text>
+      <!-- Public area -->
+      <rect x="22" y="44" width="204" height="116" rx="8" fill="#e6f6ee" stroke="#147a4c" stroke-width="1.4"/>
+      <text x="34" y="60" font-family="Segoe UI" font-size="7.8" font-weight="800" fill="#147a4c">&#10003; PUBLIC (Browser Accessible)</text>
+      <text x="34" y="76" font-family="Consolas" font-size="7.2" fill="#145c3b">index.html  &middot;  favicon.svg</text>
+      <text x="34" y="90" font-family="Consolas" font-size="7.2" fill="#145c3b">assets/*.js, *.css (Vite SPA)</text>
+      <text x="34" y="104" font-family="Consolas" font-size="7.2" fill="#145c3b">api/index.php  (PHP 8.3 API)</text>
+      <text x="34" y="118" font-family="Consolas" font-size="7.2" fill="#145c3b">share.php  (SSR meta previews)</text>
+      <text x="34" y="132" font-family="Consolas" font-size="7.2" fill="#145c3b">.htaccess  (SPA + API + 403 rules)</text>
+      <text x="34" y="148" font-family="Segoe UI" font-size="6.8" font-weight="700" fill="#147a4c">Force HTTPS Redirect: ON</text>
+      <!-- Locked private area -->
+      <rect x="238" y="44" width="206" height="116" rx="8" fill="#fdebed" stroke="#be2634" stroke-width="1.4"/>
+      <text x="250" y="60" font-family="Segoe UI" font-size="7.8" font-weight="800" fill="#be2634">&#128274; LOCKED (HTTP 403 Forbidden)</text>
+      <text x="250" y="77" font-family="Consolas" font-size="7.2" fill="#7d1f28">app_core/bootstrap.php</text>
+      <text x="250" y="91" font-family="Consolas" font-size="7.2" fill="#7d1f28">app_core/config/env.php (600)</text>
+      <text x="250" y="105" font-family="Consolas" font-size="7.2" fill="#7d1f28">app_core/src/  &amp;  cron/</text>
+      <text x="250" y="119" font-family="Consolas" font-size="7.2" fill="#7d1f28">storage/logs/  (750)</text>
+      <text x="250" y="133" font-family="Consolas" font-size="7.2" fill="#7d1f28">storage/exports/  (750)</text>
+      <text x="250" y="148" font-family="Segoe UI" font-size="6.8" font-weight="700" fill="#be2634">Verified 403 live in browser!</text>
+      <!-- Right side: MySQL + Crons -->
+      <rect x="476" y="14" width="212" height="66" rx="10" fill="#edf1ff" stroke="#2847D8" stroke-width="1.8"/>
+      <text x="582" y="34" text-anchor="middle" font-family="Segoe UI" font-size="9" font-weight="800" fill="#2847D8">cPanel MySQL 8 Database</text>
+      <text x="582" y="49" text-anchor="middle" font-family="Consolas" font-size="7.1" fill="#2f3f8f">host: 'localhost' &middot; Migrations 001&ndash;006</text>
+      <text x="582" y="63" text-anchor="middle" font-family="Segoe UI" font-size="7" fill="#5e6485">Tokens encrypted via AES-256-GCM</text>
+      <path d="M456 62 L476 50" stroke="#2847D8" stroke-width="2.2"/>
+      <rect x="476" y="96" width="212" height="76" rx="10" fill="#141538"/>
+      <text x="582" y="116" text-anchor="middle" font-family="Segoe UI" font-size="8.6" font-weight="800" fill="#FFD41D">3 cPanel Cron Clocks (UTC/Server)</text>
+      <text x="492" y="134" font-family="Consolas" font-size="7" fill="#fff">&#9201; * * * * *   process_queue.php</text>
+      <text x="492" y="148" font-family="Consolas" font-size="7" fill="#cfd6f7">&#9200; 0 2 * * *   gsc_outcomes.php</text>
+      <text x="492" y="162" font-family="Consolas" font-size="7" fill="#cfd6f7">&#129504; 0 3 * * *   train_agent.php</text>
+      <path d="M476 130 L444 108" stroke="#FFD41D" stroke-width="2.2"/>
+    </svg>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>Copy-Paste cPanel Cron Commands</div>
+  <pre>* * * * * /usr/local/bin/php -q /home2/paintingbydesign/lemonboard.paintingbydesignsydney.com.au/app_core/cron/process_queue.php
+0 2 * * * /usr/local/bin/php -q /home2/paintingbydesign/lemonboard.paintingbydesignsydney.com.au/app_core/cron/gsc_outcomes.php
+0 3 * * * /usr/local/bin/php -q /home2/paintingbydesign/lemonboard.paintingbydesignsydney.com.au/app_core/cron/train_agent.php</pre>
+
+  <div class="g2">
+    <div class="card card-green"><h4>&#10003; Live Health URL</h4><p><code>/api/health</code> &rarr; expect <code>"status":"ok"</code>, <code>"db":"ok"</code>, <code>"cron.healthy":true</code>, <code>"warnings":[]</code>.</p></div>
+    <div class="card card-red"><h4>&#128274; Security Lock URLs</h4><p><code>/app_core/bootstrap.php</code> &amp; <code>/app_core/config/env.php</code> &rarr; <strong>MUST return HTTP 403 Forbidden</strong>.</p></div>
+  </div>
+</section>
+
+<!-- ===================== PAGE 9: TROUBLESHOOTING & API KEYS ===================== -->
+<section class="page">
+  <div class="ph">
+    <div class="ph-left"><span class="ph-num">8</span><h2>Quick Troubleshooting &amp; Optional API Keys</h2></div>
+    <span class="ph-tag">Cheat Sheet</span>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>Visual Fix-It Grid (Solve Any Issue in 30 Seconds)</div>
+  <div class="g2">
+    <div class="card card-red">
+      <h4>503 &middot; <code>configuration_required</code></h4>
+      <p><strong>Cause:</strong> Missing <code>env.php</code> or placeholder password/secret left in production.<br/><strong>Fix:</strong> Verify <code>app_core/config/env.php</code> exists, <code>debug=&gt;false</code>, <code>cookie_secure=&gt;true</code>, real DB password, 32-byte base64 <code>master_key</code>, 32+ char <code>jwt_secret</code>.</p>
+    </div>
+    <div class="card card-red">
+      <h4>500 &middot; <code>internal_error</code> on <code>/api/health</code></h4>
+      <p><strong>Cause:</strong> MySQL prefix, user, host, or password mismatch.<br/><strong>Fix:</strong> Check last JSON line in <code>storage/logs/</code>. Use cPanel-prefixed DB/user, <code>host=&gt;'localhost'</code>, grant <strong>ALL PRIVILEGES</strong>, escape quotes in password.</p>
+    </div>
+    <div class="card card-lemon">
+      <h4>Yellow Worker Health Banner</h4>
+      <p><strong>Cause:</strong> <code>process_queue.php</code> cron paused or wrong path.<br/><strong>Fix:</strong> Confirm <code>* * * * *</code> cron points to <code>/home2/paintingbydesign/...</code>; wait 2 minutes and refresh <code>/api/health</code>.</p>
+    </div>
+    <div class="card card-lemon">
+      <h4>Audits Stuck on <code>Queued</code></h4>
+      <p><strong>Cause:</strong> Cron not ticking or PHP CLI older than 8.2.<br/><strong>Fix:</strong> Check <code>storage/logs/</code>; switch cron binary to <code>/usr/local/bin/ea-php83</code> if host defaults to an older PHP CLI.</p>
+    </div>
+    <div class="card card-blue">
+      <h4><code>Too many attempts</code> on <code>/login</code></h4>
+      <p><strong>Cause:</strong> 5 failed logins within 15 minutes.<br/><strong>Fix:</strong> Wait 15 min, or run <code>DELETE FROM auth_rate_limits;</code> inside the LemonBoard DB in phpMyAdmin.</p>
+    </div>
+    <div class="card card-blue">
+      <h4>503 &middot; <code>llm_not_configured</code></h4>
+      <p><strong>Cause:</strong> <code>llm.api_key</code> is empty in <code>env.php</code>.<br/><strong>Fix:</strong> Add a Gemini or OpenAI key to <code>env.php</code>. Use the <em>Research Drafts</em> tab while unconfigured.</p>
+    </div>
+    <div class="card card-soft">
+      <h4>Share Link Returns 404</h4>
+      <p><strong>Cause:</strong> Share token expired or revoked.<br/><strong>Fix:</strong> Rotate / generate a fresh share token from the project settings.</p>
+    </div>
+    <div class="card card-soft">
+      <h4>Traffic Shows <code>Not available</code></h4>
+      <p><strong>Cause:</strong> No GSC sync or Page Metrics CSV imported yet.<br/><strong>Fix:</strong> Connect Search Console &amp; sync, or import a Page Metrics CSV (LemonBoard never fakes traffic).</p>
+    </div>
+  </div>
+
+  <div class="sub-h"><span class="sub-dot"></span>Turn On Live AI &amp; Paid SEO Telemetry (<code>app_core/config/env.php</code>)</div>
+  <div class="g4">
+    <div class="card card-navy"><h4>&#129302; LLM Brain</h4><p><code>llm.provider</code><br/><code>llm.api_key</code><br/><code>llm.model</code><br/><code>llm.embedding_model</code></p></div>
+    <div class="card card-blue"><h4>&#128202; DataForSEO</h4><p><code>dataforseo_login</code><br/><code>dataforseo_password</code><br/>Unlocks live Volume, CPC, KD &amp; Top-10 SERPs.</p></div>
+    <div class="card card-green"><h4>&#9889; PageSpeed</h4><p><code>google_psi_key</code><br/>Unlocks mobile &amp; desktop CrUX (LCP, INP, CLS).</p></div>
+    <div class="card card-lemon"><h4>&#128269; Search Console</h4><p><code>gsc_client_id</code><br/><code>gsc_client_secret</code><br/>Powers <code>gsc_api</code> &amp; Day 14/28 AI lift.</p></div>
+  </div>
+
+  <div class="card card-lemon" style="margin-top:8px;">
+    <h4>&#128737; Admin Security Hygiene Checklist</h4>
+    <div class="g2" style="margin:4px 0 0;">
+      <p>&#10003; Store admin passwords only in a password manager (never in chat/email).<br/>&#10003; Delete local <code>KEEP-LOCAL.txt</code> once saved safely.</p>
+      <p>&#10003; Keep <code>env.php</code> at <code>600</code> and <code>storage/*</code> at <code>750</code> (never <code>777</code>).<br/>&#10003; Never upload <code>fresh.sql</code> or <code>upgrade.sql</code> to a public folder.</p>
+    </div>
+  </div>
+
+  <div style="text-align:center; margin-top:18px; padding-top:10px; border-top:1px solid var(--line);">
+    <svg width="26" height="24" viewBox="0 0 120 112" fill="none" style="vertical-align:middle; margin-right:6px;">
+      <path d="M78 24 C78 10, 92 4, 108 6 C106 20, 95 29, 78 24 Z" fill="#2847D8"/>
+      <g transform="rotate(-18 56 60)"><path d="M11 60 C11 55, 16 52, 20 50 C25 32, 41 25, 58 25 C75 25, 90 32, 95 50 C99 52, 104 55, 104 60 C104 65, 99 68, 95 70 C90 88, 75 95, 58 95 C41 95, 25 88, 20 70 C16 68, 11 65, 11 60 Z" fill="#FFD41D"/></g>
+      <rect x="34" y="42" width="13" height="15" rx="3.5" fill="#141538"/><rect x="34" y="60" width="13" height="19" rx="3.5" fill="#141538"/>
+      <rect x="50" y="39" width="13" height="27" rx="3.5" fill="#141538"/><rect x="50" y="69" width="13" height="13" rx="3.5" fill="#141538"/>
+      <rect x="66" y="42" width="13" height="12" rx="3.5" fill="#141538"/><rect x="66" y="57" width="13" height="18" rx="3.5" fill="#2847D8"/>
+    </svg>
+    <strong style="color:var(--navy); font-size:9pt;">LemonBoard SEO Operations Platform</strong>
+    <span style="color:var(--muted); font-size:7.8pt;"> &middot; Visual End-to-End User Manual v1.0 &middot; https://lemonboard.paintingbydesignsydney.com.au</span>
+  </div>
+</section>
+
+</body>
+</html>
