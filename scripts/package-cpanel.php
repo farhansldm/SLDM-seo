@@ -113,14 +113,14 @@ $workspace = '00000000-0000-4000-8000-000000000001';
 $admin = '00000000-0000-4000-8000-000000000002';
 $sql .= <<<SQL
 START TRANSACTION;
-INSERT INTO workspaces (id,name,created_at) VALUES ('$workspace','LemonBoard',UTC_TIMESTAMP());
+INSERT INTO workspaces (id,name,created_at) VALUES ('$workspace','RankLemon',UTC_TIMESTAMP());
 INSERT INTO users (id,email,password_hash,full_name,created_at)
-VALUES ('$admin','admin@lemonboard.local','$hash','LemonBoard Admin',UTC_TIMESTAMP());
+VALUES ('$admin','admin@ranklemon.local','$hash','RankLemon Admin',UTC_TIMESTAMP());
 INSERT INTO workspace_members (workspace_id,user_id,role,created_at)
 VALUES ('$workspace','$admin','admin',UTC_TIMESTAMP());
 
 SQL;
 $sql .= file_get_contents('database/seeds/002_default_seo_weights.sql') . "\nCOMMIT;\n";
 file_put_contents("$target/fresh.sql", $sql);
-file_put_contents("$target/KEEP-LOCAL.txt", "Fresh install only. Store in your password manager. Never upload this file.\nadmin@lemonboard.local\n$password\n");
+file_put_contents("$target/KEEP-LOCAL.txt", "Fresh install only. Store in your password manager. Never upload this file.\nadmin@ranklemon.local\n$password\n");
 echo "Release: $target\n";

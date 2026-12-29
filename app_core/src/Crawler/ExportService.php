@@ -284,7 +284,7 @@ HTML;
     private function renderPdfReport(array $run, array $pages): string
     {
         $allLines = [
-            'LemonBoard Technical SEO Audit Report',
+            'RankLemon Technical SEO Audit Report',
             sprintf('Project: %s (%s)', (string) ($run['project_name'] ?? ''), (string) ($run['domain'] ?? '')),
             sprintf('Completed UTC: %s', (string) ($run['completed_at'] ?? $run['created_at'] ?? '')),
             sprintf(
@@ -318,7 +318,7 @@ HTML;
         // Paginate cleanly across PDF pages (44 lines per page, font 10pt, leading 14pt)
         $chunks = array_chunk($allLines, 44);
         if ($chunks === []) {
-            $chunks = [['LemonBoard Technical SEO Audit Report']];
+            $chunks = [['RankLemon Technical SEO Audit Report']];
         }
 
         $objects = [];

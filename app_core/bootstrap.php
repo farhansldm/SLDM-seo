@@ -36,7 +36,7 @@ $config = require $envFile;
 function sldm_config_unavailable(): never
 {
     if (PHP_SAPI === 'cli') {
-        fwrite(STDERR, "LemonBoard: service configuration incomplete. Check app_core/config/env.php.\n");
+        fwrite(STDERR, "RankLemon: service configuration incomplete. Check app_core/config/env.php.\n");
         exit(1);
     }
     http_response_code(503);

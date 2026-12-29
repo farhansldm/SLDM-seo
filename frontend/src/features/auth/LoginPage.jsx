@@ -3,7 +3,7 @@ import { Eye, EyeOff, LockKeyhole, ShieldCheck } from "lucide-react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 
 import { Alert, Button, IconButton, Input } from "../../components/ui/index.js";
-import { LemonBoardLogo } from "../../components/ui/LemonBoardLogo.tsx";
+import { RankLemonLogo } from "../../components/ui/RankLemonLogo.tsx";
 import { LoginRequestSchema } from "../../shared/schemas/auth.schema.ts";
 import { useAuth } from "./AuthProvider.jsx";
 
@@ -76,7 +76,7 @@ export function LoginPage() {
     <main className="auth-page">
       <section className="auth-panel" aria-label="Authentication">
         <div className="auth-copy">
-          <div className="auth-brand"><LemonBoardLogo size={42} tone="dark" /></div>
+          <div className="auth-brand"><RankLemonLogo size={42} tone="dark" /></div>
           <div>
             <span className="auth-eyebrow">SEO operations workspace</span>
             <h1>Turn search data into accountable work.</h1>
@@ -91,7 +91,7 @@ export function LoginPage() {
         <form className="auth-form" noValidate onSubmit={handleSubmit}>
           <div className="auth-heading">
             <span>Welcome back</span>
-            <h2>Sign in to LemonBoard</h2>
+            <h2>Sign in to RankLemon</h2>
             <p>Use your company workspace credentials. New team members are invited by a workspace administrator.</p>
           </div>
 

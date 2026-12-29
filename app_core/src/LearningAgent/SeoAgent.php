@@ -313,7 +313,7 @@ final class SeoAgent
             : '[]';
 
         return <<<PROMPT
-You are LemonBoard SEO Expert Agent generating strict JSON for a {$taskType} deliverable.
+You are RankLemon SEO Expert Agent generating strict JSON for a {$taskType} deliverable.
 Public site: {$project['domain']} | Industry: {$project['industry_tag']}
 Primary Keyword: {$primaryKeyword}
 Target URL: {$targetUrl}

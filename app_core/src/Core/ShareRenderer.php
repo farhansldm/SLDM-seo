@@ -26,7 +26,7 @@ final class ShareRenderer
         if ($cleanToken === '' || preg_match('/^[a-zA-Z0-9_-]{8,128}$/', $cleanToken) !== 1) {
             return [
                 'statusCode' => 404,
-                'html' => $this->injectHead($indexHtml, 'Shared SEO Report Not Found | LemonBoard', 'This shareable SEO audit link is missing or malformed.', '', false),
+                'html' => $this->injectHead($indexHtml, 'Shared SEO Report Not Found | RankLemon', 'This shareable SEO audit link is missing or malformed.', '', false),
                 'found' => false,
             ];
         }
@@ -46,7 +46,7 @@ final class ShareRenderer
         if (!is_array($project)) {
             return [
                 'statusCode' => 404,
-                'html' => $this->injectHead($indexHtml, 'Shared SEO Report Unavailable | LemonBoard', 'This shareable SEO audit report link has expired or been revoked.', '', false),
+                'html' => $this->injectHead($indexHtml, 'Shared SEO Report Unavailable | RankLemon', 'This shareable SEO audit report link has expired or been revoked.', '', false),
                 'found' => false,
             ];
         }
@@ -57,7 +57,7 @@ final class ShareRenderer
             if ($expTs !== false && $expTs <= time()) {
                 return [
                     'statusCode' => 404,
-                    'html' => $this->injectHead($indexHtml, 'Shared SEO Report Expired | LemonBoard', 'This shareable SEO audit report link has expired. Ask your agency team for a refreshed link.', '', false),
+                    'html' => $this->injectHead($indexHtml, 'Shared SEO Report Expired | RankLemon', 'This shareable SEO audit report link has expired. Ask your agency team for a refreshed link.', '', false),
                     'found' => false,
                 ];
             }
@@ -86,7 +86,7 @@ final class ShareRenderer
         $highCount = is_array($audit) ? (int) ($audit['issues_high'] ?? 0) : 0;
 
         $scoreLabel = $score !== null ? "{$score}/100" : 'Pending';
-        $title = "{$projectName} ({$domain}) — SEO Health {$scoreLabel} | LemonBoard";
+        $title = "{$projectName} ({$domain}) — SEO Health {$scoreLabel} | RankLemon";
         $description = sprintf(
             'Verified technical SEO audit for %s: Health Score %s across %d crawled pages (%d critical, %d high-priority issues).',
             $domain !== '' ? $domain : $projectName,

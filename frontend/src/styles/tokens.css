@@ -1,43 +1,43 @@
 :root {
-  --brand-950: #0e0f29;
+  --brand-950: #0c0c24;
   --brand-900: #141538;
-  --brand-700: #2847d8;
-  --brand-500: #ffd41d;
-  --brand-300: #a8b7f5;
-  --brand-100: #dfe5fc;
-  --brand-50: #f4f6fd;
+  --brand-700: #057a4b;
+  --brand-500: #ffd90a;
+  --brand-300: #9fd8be;
+  --brand-100: #d9f0e5;
+  --brand-50: #f3f9f6;
 
-  --color-canvas: #f4f6fd;
+  --color-canvas: #f5f7f6;
   --color-surface: #ffffff;
-  --color-surface-muted: #f8f9fe;
+  --color-surface-muted: #f7faf8;
   --color-surface-raised: #ffffff;
   --color-text-strong: #141538;
-  --color-text: #2c2f4f;
-  --color-text-muted: #5a5f7d;
-  --color-text-subtle: #787d9a;
-  --color-border: #d8ddf0;
-  --color-border-strong: #b9c1df;
-  --color-divider: #e6e9f5;
+  --color-text: #2a2c47;
+  --color-text-muted: #565d6e;
+  --color-text-subtle: #747c8e;
+  --color-border: #d5deda;
+  --color-border-strong: #b4c4bc;
+  --color-divider: #e5ece8;
 
-  --color-interactive: #2847d8;
-  --color-interactive-hover: #1e38b5;
-  --color-interactive-soft: #eef1fd;
-  --color-focus: #2847d8;
-  --color-positive: #16734c;
-  --color-positive-soft: #e8f5ed;
+  --color-interactive: #057a4b;
+  --color-interactive-hover: #04613b;
+  --color-interactive-soft: #e6f4ee;
+  --color-focus: #057a4b;
+  --color-positive: #057a4b;
+  --color-positive-soft: #e6f4ee;
   --color-warning: #966600;
-  --color-warning-soft: #fff6cf;
+  --color-warning-soft: #fff8cc;
   --color-danger: #b42318;
   --color-danger-soft: #fff0ee;
-  --color-info: #2847d8;
-  --color-info-soft: #eef1fd;
+  --color-info: #057a4b;
+  --color-info-soft: #e6f4ee;
 
-  --chart-1: #2847d8;
-  --chart-2: #d4a600;
+  --chart-1: #057a4b;
+  --chart-2: #d9a700;
   --chart-3: #141538;
   --chart-4: #4e6c50;
   --chart-5: #56728f;
-  --chart-grid: #e3e7f3;
+  --chart-grid: #e1e8e4;
 
   --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
@@ -46,7 +46,7 @@
   --radius-lg: 8px;
   --shadow-sm: 0 1px 2px rgb(20 21 56 / 7%);
   --shadow-md: 0 8px 24px rgb(20 21 56 / 10%);
-  --focus-ring: 0 0 0 3px rgb(40 71 216 / 24%);
+  --focus-ring: 0 0 0 3px rgb(5 122 75 / 24%);
   --content-width: 1280px;
   --transition-fast: 140ms ease;
 }

@@ -14,7 +14,7 @@ final class SafeHttpClient
     public const DEFAULT_TIMEOUT_SEC = 10;
     public const DEFAULT_MAX_BODY_BYTES = 5242880; // 5 MB
     public const DEFAULT_HOST_CONCURRENCY = 2;
-    public const USER_AGENT = 'LemonBoardBot/1.0 (+https://lemonboard.app/bot)';
+    public const USER_AGENT = 'RankLemonBot/1.0 (+https://ranklemon.app/bot)';
 
     /** @var callable|null */
     private $dnsResolver;

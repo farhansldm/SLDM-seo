@@ -1,16 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#2847D8"/>
+  <rect width="64" height="64" rx="14" fill="#057A4B"/>
   <rect x="8" y="8" width="48" height="48" rx="12" fill="#FFFFFF"/>
   <g transform="translate(8,10) scale(0.4)">
-    <path d="M78 24 C78 10, 92 4, 108 6 C106 20, 95 29, 78 24 Z" fill="#2847D8"/>
+    <path d="M80 24 C80 10, 94 4, 110 6 C108 21, 97 30, 80 24 Z" fill="#057A4B"/>
     <g transform="rotate(-18 56 60)">
-      <path d="M11 60 C11 55, 16 52, 20 50 C25 32, 41 25, 58 25 C75 25, 90 32, 95 50 C99 52, 104 55, 104 60 C104 65, 99 68, 95 70 C90 88, 75 95, 58 95 C41 95, 25 88, 20 70 C16 68, 11 65, 11 60 Z" fill="#FFD41D"/>
+      <path d="M11 60 C11 55, 16 52, 20 50 C25 32, 41 25, 58 25 C75 25, 90 32, 95 50 C99 52, 104 55, 104 60 C104 65, 99 68, 95 70 C90 88, 75 95, 58 95 C41 95, 25 88, 20 70 C16 68, 11 65, 11 60 Z" fill="#FFD90A"/>
     </g>
-    <rect x="34" y="42" width="13" height="15" rx="3.5" fill="#141538"/>
-    <rect x="34" y="60" width="13" height="19" rx="3.5" fill="#141538"/>
-    <rect x="50" y="39" width="13" height="27" rx="3.5" fill="#141538"/>
-    <rect x="50" y="69" width="13" height="13" rx="3.5" fill="#141538"/>
-    <rect x="66" y="42" width="13" height="12" rx="3.5" fill="#141538"/>
-    <rect x="66" y="57" width="13" height="18" rx="3.5" fill="#2847D8"/>
+    <rect x="35" y="58" width="12" height="22" rx="3.5" fill="#141538"/>
+    <rect x="51" y="47" width="12" height="33" rx="3.5" fill="#141538"/>
+    <rect x="67" y="34" width="12" height="46" rx="3.5" fill="#057A4B"/>
   </g>
 </svg>

@@ -2227,7 +2227,7 @@ final class DeliveryRepository extends TenantRepository
 
         $fmtVal = static fn (mixed $v): string => ($v === null || $v === '') ? 'Not available' : (string) $v;
         $allLines = [
-            'LemonBoard SEO Report',
+            'RankLemon SEO Report',
             str_repeat('=', 76),
             'Title: ' . (string) $row['title'],
             'Period: ' . $row['period_start'] . ' to ' . $row['period_end'] . ' | Status: ' . ucfirst((string) $row['status']),

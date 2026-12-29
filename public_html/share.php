@@ -25,7 +25,7 @@ $appCfg = is_array($config['app'] ?? null) ? $config['app'] : [];
 $indexHtmlPath = __DIR__ . '/index.html';
 $indexHtml = is_file($indexHtmlPath)
     ? (string) file_get_contents($indexHtmlPath)
-    : '<!doctype html><html lang="en"><head><meta charset="UTF-8"><title>LemonBoard SEO Audit</title></head><body><div id="root"></div></body></html>';
+    : '<!doctype html><html lang="en"><head><meta charset="UTF-8"><title>RankLemon SEO Audit</title></head><body><div id="root"></div></body></html>';
 
 $token = (string) ($_GET['token'] ?? '');
 $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';

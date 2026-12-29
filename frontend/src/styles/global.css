@@ -1243,7 +1243,7 @@ textarea::placeholder {
   gap: 10px;
 }
 
-.auth-brand>.lemonboard-logo {
+.auth-brand>.ranklemon-logo {
   display: inline-flex;
   align-items: center;
 }
@@ -1252,7 +1252,7 @@ textarea::placeholder {
   font-size: 18px;
 }
 
-.auth-copy .lemonboard-logo span {
+.auth-copy .ranklemon-logo span {
   color: inherit;
   display: inline;
   font-size: inherit;

@@ -3,7 +3,7 @@ import { Bell, ChevronDown, ChevronsLeft, LogOut, Menu, PanelLeftOpen, UserRound
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { Alert } from "../components/ui/index.js";
-import { LemonBoardLogo } from "../components/ui/LemonBoardLogo.tsx";
+import { RankLemonLogo } from "../components/ui/RankLemonLogo.tsx";
 import { apiRequest } from "../lib/apiClient.ts";
 import { HealthDataSchema } from "../shared/schemas/apiEnvelope.schema.ts";
 import { useAuth } from "../features/auth/AuthProvider.jsx";
@@ -101,7 +101,7 @@ export function AppShell() {
       <button className={`nav-scrim${mobileOpen ? " visible" : ""}`} aria-hidden={!mobileOpen} aria-label="Close navigation" hidden={!mobileOpen} onClick={() => setMobileOpen(false)} type="button" />
       <aside className={`app-sidebar${mobileOpen ? " mobile-open" : ""}`} aria-label="Primary navigation" id="primary-navigation">
         <div className="brand-lockup">
-          <LemonBoardLogo compact={collapsed} size={collapsed ? 28 : 34} subtitle={collapsed ? undefined : "SEO operations"} tone="dark" />
+          <RankLemonLogo compact={collapsed} size={collapsed ? 28 : 34} subtitle={collapsed ? undefined : "SEO operations"} tone="dark" />
           <button className="mobile-nav-close" aria-label="Close navigation" onClick={() => setMobileOpen(false)} type="button"><X size={19} /></button>
         </div>
 
@@ -129,7 +129,7 @@ export function AppShell() {
         <header className="app-topbar">
           <div className="topbar-leading">
             <button aria-controls="primary-navigation" aria-expanded={mobileOpen} className="mobile-menu-button" aria-label="Open navigation" onClick={() => setMobileOpen(true)} type="button"><Menu size={20} /></button>
-            <nav aria-label="Breadcrumb" className="page-crumb"><span>{workspace.workspace?.name ?? "LemonBoard"}</span><strong aria-current="page">{pageTitle}</strong></nav>
+            <nav aria-label="Breadcrumb" className="page-crumb"><span>{workspace.workspace?.name ?? "RankLemon"}</span><strong aria-current="page">{pageTitle}</strong></nav>
           </div>
 
           <div className="workspace-context" aria-label="Active project switcher">

@@ -30,7 +30,7 @@ final class HealthService
             $pdo->query('SELECT 1');
         } catch (Throwable $e) {
             $dbOk = false;
-            error_log('LemonBoard health DB check failed: ' . $e->getMessage());
+            error_log('RankLemon health DB check failed: ' . $e->getMessage());
             $warnings[] = 'Database connection check failed.';
         }
 

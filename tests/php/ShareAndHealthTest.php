@@ -59,7 +59,7 @@ final class ShareAndHealthTest extends TestCase
         $this->assertFalse($missing['found']);
         $this->assertSame(404, $missing['statusCode']);
         $this->assertStringContainsString('noindex, nofollow', $missing['html']);
-        $this->assertStringContainsString('LemonBoard', $ok['html']);
+        $this->assertStringContainsString('RankLemon', $ok['html']);
 
         // Expired share token must return 404
         $expiredToken = 'expiredsharetoken1234567890abcde';
