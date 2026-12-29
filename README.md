@@ -1,9 +1,9 @@
-# LemonBoard — SEO Operations Platform
+# RankLemon — SEO Operations Platform
 
 Enterprise cPanel-native SEO operations, technical audit, telemetry, reporting, and closed-loop **self-learning AI agent** platform built with **Apache + PHP 8.2/8.3 (PDO / MySQL 8.0+ / MariaDB 10.6+) + cPanel Cron** and a **React 19 + TypeScript + Vite SPA**.
 
 - **Production:** `https://lemonboard.paintingbydesignsydney.com.au`
-- **Visual End-to-End User Manual:** [`LemonBoard_User_Manual.pdf`](./LemonBoard_User_Manual.pdf) (9 illustrated vector pages) · [`LemonBoard_User_Manual.html`](./LemonBoard_User_Manual.html)
+- **Visual End-to-End User Manual:** [`RankLemon_User_Manual.pdf`](./RankLemon_User_Manual.pdf) (9 illustrated vector pages) · [`RankLemon_User_Manual.html`](./RankLemon_User_Manual.html)
 
 ---
 
@@ -100,7 +100,7 @@ public_html/                 # Web root (compiled Vite SPA + PHP entrypoints)
   .htaccess                  # Blocks /app_core/*, /storage/*, dotfiles & .sql/.log/.json; SPA + API routing
   api/index.php              # PHP REST API front controller (auto-detects single-folder & sibling layouts)
   share.php                  # Dynamic SSR OpenGraph/meta injector for /share/audit/{token}
-  favicon.svg                # LemonBoard brand app icon
+  favicon.svg                # RankLemon brand app icon
 app_core/                    # Private PHP 8.2/8.3 backend (blocked via HTTP 403 if inside web folder)
   bootstrap.php              # Autoloader, strict production config guard, UTC timezone, JSON error handler
   config/
@@ -169,12 +169,12 @@ php -S 127.0.0.1:5173 -t public_html scripts/dev-router.php
 
 ## cPanel Production Deployment
 
-LemonBoard supports **both** standard sibling hosting (`app_core/` & `storage/` beside `public_html/`) **and** **single-folder subdomain hosting** (everything inside `/home/USER/subdomain.example.com/` with `app_core/` & `storage/` locked to `HTTP 403 Forbidden`).
+RankLemon supports **both** standard sibling hosting (`app_core/` & `storage/` beside `public_html/`) **and** **single-folder subdomain hosting** (everything inside `/home/USER/subdomain.example.com/` with `app_core/` & `storage/` locked to `HTTP 403 Forbidden`).
 
 ### 1. Build the Release Bundle
 Pass your exact live HTTPS origin (no trailing slash):
 ```powershell
-php scripts/package-cpanel.php https://lemonboard.example.com
+php scripts/package-cpanel.php https://ranklemon.example.com
 ```
 Generates `output/cpanel-YYYYMMDD-HHMMSS/` containing:
 - `single-folder.zip` — combined public + locked private files for single-folder subdomain hosting
@@ -263,11 +263,11 @@ All REST endpoints are mounted under `/api/` and return the standard `{ ok, requ
 | `500 internal_error` on `/api/health` | Check the latest JSON line in `storage/logs/`. Verify cPanel-prefixed DB name/user, `host => 'localhost'`, and `ALL PRIVILEGES`. |
 | Yellow **Worker Health Warning** banner | Verify the every-minute `process_queue.php` cron path matches your cPanel Home Directory; wait 2 minutes and refresh `/api/health`. |
 | Audits stay at `Queued` | Confirm cron ticks every minute and PHP CLI is 8.2/8.3 (`ea-php83` if needed). |
-| `Too many attempts` on `/login` | Wait 15 minutes or run `DELETE FROM auth_rate_limits;` in phpMyAdmin (LemonBoard DB only). |
+| `Too many attempts` on `/login` | Wait 15 minutes or run `DELETE FROM auth_rate_limits;` in phpMyAdmin (RankLemon DB only). |
 | `503 llm_not_configured` | Add `llm.api_key` to `app_core/config/env.php` (use **Research Drafts** while unconfigured). |
 | Share link returns `404` | Token expired or revoked — generate a new share token on the project. |
-| Organic traffic shows `Not available` | Connect Search Console & sync, or import a Page Metrics CSV (LemonBoard never fabricates metrics). |
+| Organic traffic shows `Not available` | Connect Search Console & sync, or import a Page Metrics CSV (RankLemon never fabricates metrics). |
 
 ---
 
-*LemonBoard SEO Operations Platform — Complete Documentation*
+*RankLemon SEO Operations Platform — Complete Documentation*

@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>LemonBoard — Visual End-to-End User Manual</title>
+<title>RankLemon — Visual End-to-End User Manual</title>
 <style>
   :root {
     --navy: #141538;
     --navy-2: #1f2254;
-    --blue: #2847d8;
-    --blue-soft: #edf1ff;
-    --lemon: #ffd41d;
+    --blue: #057a4b;
+    --blue-soft: #e6f4ee;
+    --lemon: #ffd90a;
     --lemon-soft: #fff8d4;
     --ink: #1b1f3b;
     --muted: #5e6485;
@@ -33,7 +33,7 @@
   @page {
     size: A4;
     margin: 10mm 10mm 11mm 10mm;
-    @bottom-left { content: "LemonBoard — Visual End-to-End User Manual"; font-size: 7.2pt; color: #7e84a3; }
+    @bottom-left { content: "RankLemon — Visual End-to-End User Manual"; font-size: 7.2pt; color: #7e84a3; }
     @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 7.2pt; color: #7e84a3; font-weight: 600; }
   }
   @page :first { margin: 0; @bottom-left { content: ""; } @bottom-right { content: ""; } }
@@ -44,7 +44,7 @@
   /* ===== COVER ===== */
   .cover {
     width: 210mm; height: 297mm;
-    background: linear-gradient(150deg, #141538 0%, #0d0e26 55%, #1c2c85 100%);
+    background: linear-gradient(150deg, #141538 0%, #0d0e26 55%, #065c39 100%);
     color: #fff; padding: 20mm 18mm 16mm;
     display: flex; flex-direction: column; justify-content: space-between;
     position: relative; overflow: hidden; page-break-after: always;
@@ -114,7 +114,7 @@
   .card-soft { background: var(--bg); }
   .card-navy { background: var(--navy); color: #fff; border-color: var(--navy); }
   .card-lemon { background: var(--lemon-soft); border-color: #eed060; }
-  .card-blue { background: var(--blue-soft); border-color: #c5d0fa; }
+  .card-blue { background: var(--blue-soft); border-color: #9fd8be; }
   .card-green { background: var(--green-soft); border-color: #aadcc2; }
   .card-red { background: var(--red-soft); border-color: #f0bcc1; }
   .card h4 { margin: 0 0 3px; font-size: 8.8pt; color: var(--navy); }
@@ -175,22 +175,19 @@
   <div class="cover-top">
     <div class="brand-row">
       <svg width="62" height="58" viewBox="0 0 120 112" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M78 24 C78 10, 92 4, 108 6 C106 20, 95 29, 78 24 Z" fill="#2847D8"/>
+        <path d="M78 24 C78 10, 92 4, 108 6 C106 20, 95 29, 78 24 Z" fill="#057A4B"/>
         <g transform="rotate(-18 56 60)">
-          <path d="M11 60 C11 55, 16 52, 20 50 C25 32, 41 25, 58 25 C75 25, 90 32, 95 50 C99 52, 104 55, 104 60 C104 65, 99 68, 95 70 C90 88, 75 95, 58 95 C41 95, 25 88, 20 70 C16 68, 11 65, 11 60 Z" fill="#FFD41D"/>
+          <path d="M11 60 C11 55, 16 52, 20 50 C25 32, 41 25, 58 25 C75 25, 90 32, 95 50 C99 52, 104 55, 104 60 C104 65, 99 68, 95 70 C90 88, 75 95, 58 95 C41 95, 25 88, 20 70 C16 68, 11 65, 11 60 Z" fill="#FFD90A"/>
         </g>
-        <rect x="34" y="42" width="13" height="15" rx="3.5" fill="#141538"/>
-        <rect x="34" y="60" width="13" height="19" rx="3.5" fill="#141538"/>
-        <rect x="50" y="39" width="13" height="27" rx="3.5" fill="#141538"/>
-        <rect x="50" y="69" width="13" height="13" rx="3.5" fill="#141538"/>
-        <rect x="66" y="42" width="13" height="12" rx="3.5" fill="#141538"/>
-        <rect x="66" y="57" width="13" height="18" rx="3.5" fill="#2847D8"/>
+        <rect x="35" y="58" width="12" height="22" rx="3.5" fill="#141538"/>
+        <rect x="51" y="47" width="12" height="33" rx="3.5" fill="#141538"/>
+        <rect x="67" y="34" width="12" height="46" rx="3.5" fill="#057A4B"/>
       </svg>
-      <div class="wordmark"><span class="w">Lemon</span><span class="y">Board</span></div>
+      <div class="wordmark"><span class="w">Rank</span><span class="y">Lemon</span></div>
     </div>
     <div><span class="pill-badge">Illustrated Operations Playbook &middot; v1.0</span></div>
     <h1>Visual End-to-End User Manual</h1>
-    <p class="cover-sub">A diagram-first guide to every screen, audit check, keyword workflow, AI self-learning loop, PDF report, and cPanel operation in LemonBoard.</p>
+    <p class="cover-sub">A diagram-first guide to every screen, audit check, keyword workflow, AI self-learning loop, PDF report, and cPanel operation in RankLemon.</p>
   </div>
 
   <!-- Mini Dashboard Hero Graphic -->
@@ -201,31 +198,31 @@
       <!-- Sidebar -->
       <rect x="0" y="0" width="128" height="250" rx="12" fill="#141538"/>
       <rect x="116" y="0" width="12" height="250" fill="#141538"/>
-      <rect x="16" y="16" width="22" height="20" rx="5" fill="#FFD41D"/>
+      <rect x="16" y="16" width="22" height="20" rx="5" fill="#FFD90A"/>
       <rect x="20" y="20" width="4" height="5" rx="1" fill="#141538"/>
       <rect x="20" y="27" width="4" height="5" rx="1" fill="#141538"/>
       <rect x="26" y="19" width="4" height="9" rx="1" fill="#141538"/>
-      <rect x="32" y="24" width="4" height="8" rx="1" fill="#2847D8"/>
-      <text x="44" y="30" font-family="Segoe UI" font-size="11" font-weight="800" fill="#FFFFFF">Lemon<tspan fill="#FFD41D">Board</tspan></text>
+      <rect x="32" y="24" width="4" height="8" rx="1" fill="#057A4B"/>
+      <text x="44" y="30" font-family="Segoe UI" font-size="11" font-weight="800" fill="#FFFFFF">Rank<tspan fill="#FFD90A">Lemon</tspan></text>
       <!-- Nav items -->
-      <rect x="12" y="54" width="104" height="22" rx="5" fill="#2847D8"/>
+      <rect x="12" y="54" width="104" height="22" rx="5" fill="#057A4B"/>
       <text x="24" y="69" font-family="Segoe UI" font-size="8.5" font-weight="700" fill="#FFFFFF">Overview</text>
       <text x="24" y="92" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">Clients</text>
       <text x="24" y="112" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">Websites</text>
       <text x="24" y="138" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">SEO Performance</text>
       <text x="24" y="158" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">Keywords</text>
       <text x="24" y="178" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">Technical Audits</text>
-      <text x="24" y="198" font-family="Segoe UI" font-size="8.5" fill="#FFD41D" font-weight="700">AI Analyst</text>
+      <text x="24" y="198" font-family="Segoe UI" font-size="8.5" fill="#FFD90A" font-weight="700">AI Analyst</text>
       <text x="24" y="222" font-family="Segoe UI" font-size="8.5" fill="#b4bde6">Tasks &amp; Reports</text>
       <!-- Topbar -->
       <rect x="128" y="0" width="552" height="42" rx="10" fill="#FFFFFF"/>
       <rect x="128" y="30" width="552" height="12" fill="#FFFFFF"/>
       <line x1="128" y1="42" x2="680" y2="42" stroke="#d8ddf0"/>
       <text x="146" y="25" font-family="Segoe UI" font-size="11" font-weight="800" fill="#141538">Agency Overview</text>
-      <rect x="420" y="11" width="110" height="20" rx="5" fill="#eef1fd" stroke="#c7d1fb"/>
-      <text x="432" y="24" font-family="Segoe UI" font-size="7.5" font-weight="700" fill="#2847D8">Client: Active &#9662;</text>
-      <rect x="538" y="11" width="124" height="20" rx="5" fill="#eef1fd" stroke="#c7d1fb"/>
-      <text x="550" y="24" font-family="Segoe UI" font-size="7.5" font-weight="700" fill="#2847D8">rrcw.com.au &#9662;</text>
+      <rect x="420" y="11" width="110" height="20" rx="5" fill="#e6f4ee" stroke="#9fd8be"/>
+      <text x="432" y="24" font-family="Segoe UI" font-size="7.5" font-weight="700" fill="#057A4B">Client: Active &#9662;</text>
+      <rect x="538" y="11" width="124" height="20" rx="5" fill="#e6f4ee" stroke="#9fd8be"/>
+      <text x="550" y="24" font-family="Segoe UI" font-size="7.5" font-weight="700" fill="#057A4B">rrcw.com.au &#9662;</text>
       <!-- KPI row -->
       <rect x="144" y="54" width="122" height="50" rx="8" fill="#FFFFFF" stroke="#d8ddf0"/>
       <text x="156" y="70" font-family="Segoe UI" font-size="7.5" fill="#5e6485">ACTIVE CLIENTS</text>
@@ -238,33 +235,33 @@
       <text x="420" y="92" font-family="Segoe UI" font-size="17" font-weight="900" fill="#147a4c">148</text>
       <rect x="540" y="54" width="124" height="50" rx="8" fill="#FFFFFF" stroke="#d8ddf0"/>
       <text x="552" y="70" font-family="Segoe UI" font-size="7.5" fill="#5e6485">AI CRITIC PASS</text>
-      <text x="552" y="92" font-family="Segoe UI" font-size="17" font-weight="900" fill="#2847D8">96%</text>
+      <text x="552" y="92" font-family="Segoe UI" font-size="17" font-weight="900" fill="#057A4B">96%</text>
       <!-- Score ring card -->
       <rect x="144" y="116" width="210" height="118" rx="8" fill="#FFFFFF" stroke="#d8ddf0"/>
       <text x="158" y="134" font-family="Segoe UI" font-size="8.5" font-weight="800" fill="#141538">Technical Health Score</text>
-      <circle cx="206" cy="182" r="36" fill="none" stroke="#e4e9fc" stroke-width="9"/>
-      <circle cx="206" cy="182" r="36" fill="none" stroke="#2847D8" stroke-width="9" stroke-dasharray="196 226" transform="rotate(-90 206 182)" stroke-linecap="round"/>
+      <circle cx="206" cy="182" r="36" fill="none" stroke="#d9ece3" stroke-width="9"/>
+      <circle cx="206" cy="182" r="36" fill="none" stroke="#057A4B" stroke-width="9" stroke-dasharray="196 226" transform="rotate(-90 206 182)" stroke-linecap="round"/>
       <text x="206" y="185" text-anchor="middle" font-family="Segoe UI" font-size="18" font-weight="900" fill="#141538">87</text>
       <text x="206" y="198" text-anchor="middle" font-family="Segoe UI" font-size="7" fill="#5e6485">/ 100</text>
       <rect x="260" y="156" width="80" height="16" rx="4" fill="#e6f6ee"/>
       <text x="268" y="167" font-family="Segoe UI" font-size="7.2" font-weight="700" fill="#147a4c">0 Critical Issues</text>
       <rect x="260" y="178" width="80" height="16" rx="4" fill="#fff8d4"/>
       <text x="268" y="189" font-family="Segoe UI" font-size="7.2" font-weight="700" fill="#8a5a00">Cron Healthy</text>
-      <rect x="260" y="200" width="80" height="16" rx="4" fill="#eef1fd"/>
-      <text x="268" y="211" font-family="Segoe UI" font-size="7.2" font-weight="700" fill="#2847D8">GSC Synced</text>
+      <rect x="260" y="200" width="80" height="16" rx="4" fill="#e6f4ee"/>
+      <text x="268" y="211" font-family="Segoe UI" font-size="7.2" font-weight="700" fill="#057A4B">GSC Synced</text>
       <!-- Trend chart card -->
       <rect x="366" y="116" width="298" height="118" rx="8" fill="#FFFFFF" stroke="#d8ddf0"/>
       <text x="380" y="134" font-family="Segoe UI" font-size="8.5" font-weight="800" fill="#141538">Organic Clicks &amp; Visibility Trend</text>
       <line x1="382" y1="210" x2="646" y2="210" stroke="#e3e7f5"/>
       <line x1="382" y1="184" x2="646" y2="184" stroke="#eef1fa"/>
       <line x1="382" y1="158" x2="646" y2="158" stroke="#eef1fa"/>
-      <rect x="394" y="188" width="22" height="22" rx="3" fill="#dce3fb"/>
-      <rect x="430" y="176" width="22" height="34" rx="3" fill="#c3cff9"/>
-      <rect x="466" y="166" width="22" height="44" rx="3" fill="#9eb2f5"/>
-      <rect x="502" y="158" width="22" height="52" rx="3" fill="#6b88ee"/>
-      <rect x="538" y="148" width="22" height="62" rx="3" fill="#2847D8"/>
+      <rect x="394" y="188" width="22" height="22" rx="3" fill="#d9f0e5"/>
+      <rect x="430" y="176" width="22" height="34" rx="3" fill="#b0e0ca"/>
+      <rect x="466" y="166" width="22" height="44" rx="3" fill="#77c7a2"/>
+      <rect x="502" y="158" width="22" height="52" rx="3" fill="#38a776"/>
+      <rect x="538" y="148" width="22" height="62" rx="3" fill="#057A4B"/>
       <rect x="574" y="142" width="22" height="68" rx="3" fill="#141538"/>
-      <rect x="610" y="136" width="22" height="74" rx="3" fill="#FFD41D"/>
+      <rect x="610" y="136" width="22" height="74" rx="3" fill="#FFD90A"/>
       <path d="M405 184 L441 172 L477 161 L513 154 L549 144 L585 139 L621 131" fill="none" stroke="#147a4c" stroke-width="2.5" stroke-linecap="round"/>
       <circle cx="621" cy="131" r="4" fill="#147a4c"/>
     </svg>
@@ -291,7 +288,7 @@
     <span class="ph-tag">Start Here</span>
   </div>
 
-  <p style="margin:0 0 6px;">Everything inside <strong>LemonBoard</strong> follows one consistent layout. Click the numbered callouts below to understand where every control lives:</p>
+  <p style="margin:0 0 6px;">Everything inside <strong>RankLemon</strong> follows one consistent layout. Click the numbered callouts below to understand where every control lives:</p>
 
   <div class="svg-box">
     <svg viewBox="0 0 700 220" xmlns="http://www.w3.org/2000/svg">
@@ -299,7 +296,7 @@
       <!-- Sidebar -->
       <rect x="4" y="4" width="136" height="212" rx="10" fill="#141538"/>
       <rect x="128" y="4" width="12" height="212" fill="#141538"/>
-      <text x="18" y="28" font-family="Segoe UI" font-size="11" font-weight="900" fill="#fff">Lemon<tspan fill="#FFD41D">Board</tspan></text>
+      <text x="18" y="28" font-family="Segoe UI" font-size="11" font-weight="900" fill="#fff">Rank<tspan fill="#FFD90A">Lemon</tspan></text>
       <text x="18" y="50" font-family="Segoe UI" font-size="7" font-weight="700" fill="#8f98c7">WORKSPACE</text>
       <text x="18" y="65" font-family="Segoe UI" font-size="8.2" fill="#fff">Overview  /</text>
       <text x="18" y="79" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">Clients  /clients</text>
@@ -309,18 +306,18 @@
       <text x="18" y="140" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">SEO Perf  /seo-dashboard</text>
       <text x="18" y="154" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">Keywords  /keywords</text>
       <text x="18" y="168" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">Audits  /audits</text>
-      <text x="18" y="182" font-family="Segoe UI" font-size="8.2" fill="#FFD41D" font-weight="700">AI Analyst  /ai</text>
+      <text x="18" y="182" font-family="Segoe UI" font-size="8.2" fill="#FFD90A" font-weight="700">AI Analyst  /ai</text>
       <text x="18" y="201" font-family="Segoe UI" font-size="8.2" fill="#cfd6f7">Tasks &amp; Reports</text>
       <!-- Topbar -->
       <rect x="140" y="4" width="556" height="44" fill="#fff" stroke="#d9def2"/>
       <rect x="156" y="15" width="90" height="22" rx="5" fill="#f3f5fc" stroke="#d9def2"/>
       <text x="166" y="29" font-family="Segoe UI" font-size="7.5" fill="#5e6485">Breadcrumb</text>
-      <rect x="276" y="13" width="276" height="26" rx="6" fill="#edf1ff" stroke="#2847D8" stroke-width="1.4"/>
-      <text x="290" y="29" font-family="Segoe UI" font-size="8" font-weight="800" fill="#2847D8">WORKSPACE  &#9656;  CLIENT  &#9656;  PROJECT / DOMAIN</text>
+      <rect x="276" y="13" width="276" height="26" rx="6" fill="#e6f4ee" stroke="#057A4B" stroke-width="1.4"/>
+      <text x="290" y="29" font-family="Segoe UI" font-size="8" font-weight="800" fill="#057A4B">WORKSPACE  &#9656;  CLIENT  &#9656;  PROJECT / DOMAIN</text>
       <circle cx="602" cy="26" r="11" fill="#f3f5fc" stroke="#d9def2"/>
       <text x="598" y="30" font-family="Segoe UI" font-size="9" fill="#141538">&#128276;</text>
       <rect x="620" y="15" width="66" height="22" rx="11" fill="#141538"/>
-      <text x="633" y="29" font-family="Segoe UI" font-size="7.5" font-weight="700" fill="#FFD41D">Account &#9662;</text>
+      <text x="633" y="29" font-family="Segoe UI" font-size="7.5" font-weight="700" fill="#FFD90A">Account &#9662;</text>
       <!-- Health Banner -->
       <rect x="154" y="58" width="528" height="26" rx="6" fill="#fff8d4" stroke="#e9c845" stroke-width="1.2"/>
       <text x="168" y="75" font-family="Segoe UI" font-size="8" font-weight="700" fill="#8a5a00">&#9888;  Admin Cron Health Banner — only appears if process_queue.php stops for &gt; 180 seconds</text>
@@ -329,15 +326,15 @@
       <text x="418" y="142" text-anchor="middle" font-family="Segoe UI" font-size="11" font-weight="800" fill="#141538">Active Module Workspace</text>
       <text x="418" y="158" text-anchor="middle" font-family="Segoe UI" font-size="8.2" fill="#5e6485">Auto-scopes every chart, audit, keyword, task, AI draft &amp; PDF report to the Client + Website selected above</text>
       <!-- Numbered Callouts -->
-      <circle cx="72" cy="118" r="11" fill="#FFD41D" stroke="#141538" stroke-width="1.5"/>
+      <circle cx="72" cy="118" r="11" fill="#FFD90A" stroke="#141538" stroke-width="1.5"/>
       <text x="72" y="122" text-anchor="middle" font-family="Segoe UI" font-size="9" font-weight="900" fill="#141538">1</text>
-      <circle cx="414" cy="12" r="10" fill="#FFD41D" stroke="#141538" stroke-width="1.5"/>
+      <circle cx="414" cy="12" r="10" fill="#FFD90A" stroke="#141538" stroke-width="1.5"/>
       <text x="414" y="16" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="900" fill="#141538">2</text>
-      <circle cx="678" cy="70" r="10" fill="#FFD41D" stroke="#141538" stroke-width="1.5"/>
+      <circle cx="678" cy="70" r="10" fill="#FFD90A" stroke="#141538" stroke-width="1.5"/>
       <text x="678" y="74" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="900" fill="#141538">3</text>
-      <circle cx="653" cy="39" r="10" fill="#FFD41D" stroke="#141538" stroke-width="1.5"/>
+      <circle cx="653" cy="39" r="10" fill="#FFD90A" stroke="#141538" stroke-width="1.5"/>
       <text x="653" y="43" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="900" fill="#141538">4</text>
-      <circle cx="176" cy="148" r="10" fill="#FFD41D" stroke="#141538" stroke-width="1.5"/>
+      <circle cx="176" cy="148" r="10" fill="#FFD90A" stroke="#141538" stroke-width="1.5"/>
       <text x="176" y="152" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="900" fill="#141538">5</text>
     </svg>
   </div>
@@ -378,20 +375,20 @@
   <div class="svg-box">
     <svg viewBox="0 0 700 84" xmlns="http://www.w3.org/2000/svg">
       <rect x="8" y="16" width="122" height="52" rx="8" fill="#141538"/>
-      <text x="69" y="38" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="800" fill="#FFD41D">1. /login</text>
+      <text x="69" y="38" text-anchor="middle" font-family="Segoe UI" font-size="8.5" font-weight="800" fill="#FFD90A">1. /login</text>
       <text x="69" y="52" text-anchor="middle" font-family="Segoe UI" font-size="7.2" fill="#e5e9fa">Email + bcrypt check</text>
-      <path d="M132 42 L158 42" stroke="#2847D8" stroke-width="2.5" marker-end="url(#ar)"/>
+      <path d="M132 42 L158 42" stroke="#057A4B" stroke-width="2.5" marker-end="url(#ar)"/>
       <rect x="162" y="16" width="136" height="52" rx="8" fill="#fdebed" stroke="#be2634"/>
       <text x="230" y="38" text-anchor="middle" font-family="Segoe UI" font-size="8.2" font-weight="800" fill="#be2634">5 Fails in 15 min?</text>
       <text x="230" y="52" text-anchor="middle" font-family="Segoe UI" font-size="7.2" fill="#7d1f28">Auto-locked (rate limiter)</text>
-      <path d="M300 42 L326 42" stroke="#2847D8" stroke-width="2.5"/>
+      <path d="M300 42 L326 42" stroke="#057A4B" stroke-width="2.5"/>
       <rect x="330" y="16" width="166" height="52" rx="8" fill="#e6f6ee" stroke="#147a4c"/>
       <text x="413" y="38" text-anchor="middle" font-family="Segoe UI" font-size="8.2" font-weight="800" fill="#147a4c">15m JWT + 30d Cookie</text>
       <text x="413" y="52" text-anchor="middle" font-family="Segoe UI" font-size="7.2" fill="#145c3b">HttpOnly &middot; Secure &middot; SameSite=Strict</text>
-      <path d="M498 42 L524 42" stroke="#2847D8" stroke-width="2.5"/>
-      <rect x="528" y="16" width="162" height="52" rx="8" fill="#edf1ff" stroke="#2847D8"/>
-      <text x="609" y="38" text-anchor="middle" font-family="Segoe UI" font-size="8.2" font-weight="800" fill="#2847D8">Auto-Refresh &amp; Replay Guard</text>
-      <text x="609" y="52" text-anchor="middle" font-family="Segoe UI" font-size="7.2" fill="#2f3f8f">Revokes session if token reused</text>
+      <path d="M498 42 L524 42" stroke="#057A4B" stroke-width="2.5"/>
+      <rect x="528" y="16" width="162" height="52" rx="8" fill="#e6f4ee" stroke="#057A4B"/>
+      <text x="609" y="38" text-anchor="middle" font-family="Segoe UI" font-size="8.2" font-weight="800" fill="#057A4B">Auto-Refresh &amp; Replay Guard</text>
+      <text x="609" y="52" text-anchor="middle" font-family="Segoe UI" font-size="7.2" fill="#045735">Revokes session if token reused</text>
     </svg>
   </div>
 </section>
@@ -407,38 +404,38 @@
   <div class="svg-box">
     <svg viewBox="0 0 700 185" xmlns="http://www.w3.org/2000/svg">
       <!-- Connecting path -->
-      <path d="M72 48 L628 48 C655 48 655 132 628 132 L72 132" fill="none" stroke="#c7d1fb" stroke-width="4" stroke-dasharray="6 4"/>
+      <path d="M72 48 L628 48 C655 48 655 132 628 132 L72 132" fill="none" stroke="#9fd8be" stroke-width="4" stroke-dasharray="6 4"/>
       <!-- Row 1: steps 1-5 -->
       <g font-family="Segoe UI" text-anchor="middle">
-        <rect x="14" y="18" width="116" height="60" rx="9" fill="#141538"/><circle cx="72" cy="18" r="10" fill="#FFD41D"/><text x="72" y="22" font-size="9" font-weight="900" fill="#141538">1</text>
+        <rect x="14" y="18" width="116" height="60" rx="9" fill="#141538"/><circle cx="72" cy="18" r="10" fill="#FFD90A"/><text x="72" y="22" font-size="9" font-weight="900" fill="#141538">1</text>
         <text x="72" y="45" font-size="8.6" font-weight="800" fill="#fff">Create Client</text><text x="72" y="59" font-size="6.8" fill="#c7cff0">Name, retainer, contact</text>
 
-        <rect x="152" y="18" width="116" height="60" rx="9" fill="#2847D8"/><circle cx="210" cy="18" r="10" fill="#FFD41D"/><text x="210" y="22" font-size="9" font-weight="900" fill="#141538">2</text>
-        <text x="210" y="45" font-size="8.6" font-weight="800" fill="#fff">Add Website</text><text x="210" y="59" font-size="6.8" fill="#dce3ff">AU / en-AU, CMS, geo</text>
+        <rect x="152" y="18" width="116" height="60" rx="9" fill="#057A4B"/><circle cx="210" cy="18" r="10" fill="#FFD90A"/><text x="210" y="22" font-size="9" font-weight="900" fill="#141538">2</text>
+        <text x="210" y="45" font-size="8.6" font-weight="800" fill="#fff">Add Website</text><text x="210" y="59" font-size="6.8" fill="#d9f0e5">AU / en-AU, CMS, geo</text>
 
-        <rect x="290" y="18" width="116" height="60" rx="9" fill="#141538"/><circle cx="348" cy="18" r="10" fill="#FFD41D"/><text x="348" y="22" font-size="9" font-weight="900" fill="#141538">3</text>
+        <rect x="290" y="18" width="116" height="60" rx="9" fill="#141538"/><circle cx="348" cy="18" r="10" fill="#FFD90A"/><text x="348" y="22" font-size="9" font-weight="900" fill="#141538">3</text>
         <text x="348" y="45" font-size="8.6" font-weight="800" fill="#fff">Competitors</text><text x="348" y="59" font-size="6.8" fill="#c7cff0">Rivals + High/Med/Low</text>
 
-        <rect x="428" y="18" width="116" height="60" rx="9" fill="#2847D8"/><circle cx="486" cy="18" r="10" fill="#FFD41D"/><text x="486" y="22" font-size="9" font-weight="900" fill="#141538">4</text>
-        <text x="486" y="45" font-size="8.6" font-weight="800" fill="#fff">Assign Team</text><text x="486" y="59" font-size="6.8" fill="#dce3ff">Invite &amp; link specialists</text>
+        <rect x="428" y="18" width="116" height="60" rx="9" fill="#057A4B"/><circle cx="486" cy="18" r="10" fill="#FFD90A"/><text x="486" y="22" font-size="9" font-weight="900" fill="#141538">4</text>
+        <text x="486" y="45" font-size="8.6" font-weight="800" fill="#fff">Assign Team</text><text x="486" y="59" font-size="6.8" fill="#d9f0e5">Invite &amp; link specialists</text>
 
-        <rect x="566" y="18" width="116" height="60" rx="9" fill="#141538"/><circle cx="624" cy="18" r="10" fill="#FFD41D"/><text x="624" y="22" font-size="9" font-weight="900" fill="#141538">5</text>
+        <rect x="566" y="18" width="116" height="60" rx="9" fill="#141538"/><circle cx="624" cy="18" r="10" fill="#FFD90A"/><text x="624" y="22" font-size="9" font-weight="900" fill="#141538">5</text>
         <text x="624" y="45" font-size="8.6" font-weight="800" fill="#fff">Run Audit</text><text x="624" y="59" font-size="6.8" fill="#c7cff0">Live crawl &amp; score 0-100</text>
 
         <!-- Row 2: steps 10 <- 6 -->
-        <rect x="566" y="102" width="116" height="60" rx="9" fill="#2847D8"/><circle cx="624" cy="102" r="10" fill="#FFD41D"/><text x="624" y="106" font-size="9" font-weight="900" fill="#141538">6</text>
-        <text x="624" y="129" font-size="8.6" font-weight="800" fill="#fff">Keywords</text><text x="624" y="143" font-size="6.8" fill="#dce3ff">Ideas, CSV &amp; tracking</text>
+        <rect x="566" y="102" width="116" height="60" rx="9" fill="#057A4B"/><circle cx="624" cy="102" r="10" fill="#FFD90A"/><text x="624" y="106" font-size="9" font-weight="900" fill="#141538">6</text>
+        <text x="624" y="129" font-size="8.6" font-weight="800" fill="#fff">Keywords</text><text x="624" y="143" font-size="6.8" fill="#d9f0e5">Ideas, CSV &amp; tracking</text>
 
-        <rect x="428" y="102" width="116" height="60" rx="9" fill="#141538"/><circle cx="486" cy="102" r="10" fill="#FFD41D"/><text x="486" y="106" font-size="9" font-weight="900" fill="#141538">7</text>
+        <rect x="428" y="102" width="116" height="60" rx="9" fill="#141538"/><circle cx="486" cy="102" r="10" fill="#FFD90A"/><text x="486" y="106" font-size="9" font-weight="900" fill="#141538">7</text>
         <text x="486" y="129" font-size="8.6" font-weight="800" fill="#fff">GSC &amp; Links</text><text x="486" y="143" font-size="6.8" fill="#c7cff0">Real clicks &amp; backlinks</text>
 
-        <rect x="290" y="102" width="116" height="60" rx="9" fill="#2847D8"/><circle cx="348" cy="102" r="10" fill="#FFD41D"/><text x="348" y="106" font-size="9" font-weight="900" fill="#141538">8</text>
-        <text x="348" y="129" font-size="8.6" font-weight="800" fill="#fff">Tasks Board</text><text x="348" y="143" font-size="6.8" fill="#dce3ff">Assign &amp; track to Done</text>
+        <rect x="290" y="102" width="116" height="60" rx="9" fill="#057A4B"/><circle cx="348" cy="102" r="10" fill="#FFD90A"/><text x="348" y="106" font-size="9" font-weight="900" fill="#141538">8</text>
+        <text x="348" y="129" font-size="8.6" font-weight="800" fill="#fff">Tasks Board</text><text x="348" y="143" font-size="6.8" fill="#d9f0e5">Assign &amp; track to Done</text>
 
-        <rect x="152" y="102" width="116" height="60" rx="9" fill="#141538"/><circle cx="210" cy="102" r="10" fill="#FFD41D"/><text x="210" y="106" font-size="9" font-weight="900" fill="#141538">9</text>
+        <rect x="152" y="102" width="116" height="60" rx="9" fill="#141538"/><circle cx="210" cy="102" r="10" fill="#FFD90A"/><text x="210" y="106" font-size="9" font-weight="900" fill="#141538">9</text>
         <text x="210" y="129" font-size="8.6" font-weight="800" fill="#fff">AI Analyst</text><text x="210" y="143" font-size="6.8" fill="#c7cff0">Briefs &amp; train rules</text>
 
-        <rect x="14" y="102" width="116" height="60" rx="9" fill="#147a4c"/><circle cx="72" cy="102" r="10" fill="#FFD41D"/><text x="72" y="106" font-size="8.5" font-weight="900" fill="#141538">10</text>
+        <rect x="14" y="102" width="116" height="60" rx="9" fill="#147a4c"/><circle cx="72" cy="102" r="10" fill="#FFD90A"/><text x="72" y="106" font-size="8.5" font-weight="900" fill="#141538">10</text>
         <text x="72" y="129" font-size="8.6" font-weight="800" fill="#fff">PDF Report</text><text x="72" y="143" font-size="6.8" fill="#d9f5e6">Freeze, PDF &amp; approve</text>
       </g>
       <text x="350" y="178" text-anchor="middle" font-family="Segoe UI" font-size="7.3" font-weight="700" fill="#5e6485">Repeat steps 5 &rarr; 10 monthly &mdash; every audit, edit &amp; GSC outcome compounds your agency results</text>
@@ -451,20 +448,20 @@
       <div class="svg-box" style="margin:5px 0; padding:6px;">
         <svg viewBox="0 0 320 98" xmlns="http://www.w3.org/2000/svg">
           <rect x="2" y="2" width="316" height="94" rx="6" fill="#fff" stroke="#d9def2"/>
-          <rect x="10" y="10" width="28" height="28" rx="14" fill="#2847D8"/>
+          <rect x="10" y="10" width="28" height="28" rx="14" fill="#057A4B"/>
           <text x="24" y="28" text-anchor="middle" font-family="Segoe UI" font-size="10" font-weight="800" fill="#fff">RR</text>
           <text x="46" y="22" font-family="Segoe UI" font-size="9" font-weight="800" fill="#141538">RR Car Wash Parramatta</text>
           <text x="46" y="34" font-family="Segoe UI" font-size="6.8" fill="#5e6485">1 website &middot; 2 team members &middot; Active</text>
           <rect x="240" y="14" width="66" height="18" rx="9" fill="#fff8d4" stroke="#f0d365"/>
           <text x="273" y="26" text-anchor="middle" font-family="Segoe UI" font-size="6.8" font-weight="800" fill="#8a5a00">No audit yet</text>
           <!-- Tabs -->
-          <rect x="10" y="48" width="46" height="15" rx="3" fill="#2847D8"/><text x="33" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" font-weight="700" fill="#fff">Overview</text>
-          <rect x="60" y="48" width="42" height="15" rx="3" fill="#eef1fd"/><text x="81" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Contacts</text>
-          <rect x="106" y="48" width="42" height="15" rx="3" fill="#eef1fd"/><text x="127" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Websites</text>
-          <rect x="152" y="48" width="34" height="15" rx="3" fill="#eef1fd"/><text x="169" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Team</text>
-          <rect x="190" y="48" width="34" height="15" rx="3" fill="#eef1fd"/><text x="207" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Notes</text>
-          <rect x="228" y="48" width="36" height="15" rx="3" fill="#eef1fd"/><text x="246" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Tasks</text>
-          <rect x="268" y="48" width="40" height="15" rx="3" fill="#eef1fd"/><text x="288" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Reports</text>
+          <rect x="10" y="48" width="46" height="15" rx="3" fill="#057A4B"/><text x="33" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" font-weight="700" fill="#fff">Overview</text>
+          <rect x="60" y="48" width="42" height="15" rx="3" fill="#e6f4ee"/><text x="81" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Contacts</text>
+          <rect x="106" y="48" width="42" height="15" rx="3" fill="#e6f4ee"/><text x="127" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Websites</text>
+          <rect x="152" y="48" width="34" height="15" rx="3" fill="#e6f4ee"/><text x="169" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Team</text>
+          <rect x="190" y="48" width="34" height="15" rx="3" fill="#e6f4ee"/><text x="207" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Notes</text>
+          <rect x="228" y="48" width="36" height="15" rx="3" fill="#e6f4ee"/><text x="246" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Tasks</text>
+          <rect x="268" y="48" width="40" height="15" rx="3" fill="#e6f4ee"/><text x="288" y="58" text-anchor="middle" font-family="Segoe UI" font-size="6.2" fill="#141538">Reports</text>
           <rect x="10" y="70" width="298" height="18" rx="4" fill="#f6f8fe"/>
           <text x="18" y="82" font-family="Segoe UI" font-size="6.6" fill="#5e6485">&#128274; Internal Notes stay agency-only &mdash; never shown to clients</text>
         </svg>
@@ -484,9 +481,9 @@
         <svg viewBox="0 0 320 98" xmlns="http://www.w3.org/2000/svg">
           <rect x="2" y="2" width="316" height="94" rx="6" fill="#fff" stroke="#d9def2"/>
           <text x="14" y="20" font-family="Segoe UI" font-size="8.2" font-weight="800" fill="#141538">Default Targeting (AU-Ready)</text>
-          <rect x="14" y="28" width="90" height="22" rx="4" fill="#edf1ff"/><text x="22" y="42" font-family="Segoe UI" font-size="7" font-weight="700" fill="#2847D8">&#127462;&#127482; Australia</text>
-          <rect x="112" y="28" width="76" height="22" rx="4" fill="#edf1ff"/><text x="122" y="42" font-family="Segoe UI" font-size="7" font-weight="700" fill="#2847D8">en-AU</text>
-          <rect x="196" y="28" width="110" height="22" rx="4" fill="#edf1ff"/><text x="206" y="42" font-family="Segoe UI" font-size="7" font-weight="700" fill="#2847D8">Google Search</text>
+          <rect x="14" y="28" width="90" height="22" rx="4" fill="#e6f4ee"/><text x="22" y="42" font-family="Segoe UI" font-size="7" font-weight="700" fill="#057A4B">&#127462;&#127482; Australia</text>
+          <rect x="112" y="28" width="76" height="22" rx="4" fill="#e6f4ee"/><text x="122" y="42" font-family="Segoe UI" font-size="7" font-weight="700" fill="#057A4B">en-AU</text>
+          <rect x="196" y="28" width="110" height="22" rx="4" fill="#e6f4ee"/><text x="206" y="42" font-family="Segoe UI" font-size="7" font-weight="700" fill="#057A4B">Google Search</text>
           <line x1="14" y1="60" x2="306" y2="60" stroke="#e4e8f7"/>
           <text x="14" y="75" font-family="Segoe UI" font-size="7.4" font-weight="700" fill="#141538">Competitor: rivalwash.example</text>
           <rect x="14" y="80" width="36" height="11" rx="5" fill="#fdebed"/><text x="32" y="88" text-anchor="middle" font-family="Segoe UI" font-size="6" font-weight="800" fill="#be2634">HIGH</text>
@@ -514,12 +511,12 @@
   <div class="svg-box">
     <svg viewBox="0 0 700 92" xmlns="http://www.w3.org/2000/svg">
       <g font-family="Segoe UI" text-anchor="middle">
-        <rect x="8" y="16" width="108" height="58" rx="8" fill="#2847D8"/>
+        <rect x="8" y="16" width="108" height="58" rx="8" fill="#057A4B"/>
         <text x="62" y="40" font-size="8.2" font-weight="800" fill="#fff">Run Audit</text>
-        <text x="62" y="54" font-size="6.8" fill="#dce3ff">Returns 202 fast</text>
+        <text x="62" y="54" font-size="6.8" fill="#d9f0e5">Returns 202 fast</text>
         <path d="M118 45 L140 45" stroke="#141538" stroke-width="2.2"/>
         <rect x="142" y="16" width="114" height="58" rx="8" fill="#141538"/>
-        <text x="199" y="40" font-size="8.2" font-weight="800" fill="#FFD41D">MySQL Queue</text>
+        <text x="199" y="40" font-size="8.2" font-weight="800" fill="#FFD90A">MySQL Queue</text>
         <text x="199" y="54" font-size="6.8" fill="#cfd6f7">SKIP LOCKED claim</text>
         <path d="M258 45 L280 45" stroke="#141538" stroke-width="2.2"/>
         <rect x="282" y="16" width="128" height="58" rx="8" fill="#fff8d4" stroke="#e4c245" stroke-width="1.3"/>
@@ -527,9 +524,9 @@
         <text x="346" y="53" font-size="6.5" fill="#7a5600">SSRF block &middot; robots.txt</text>
         <text x="346" y="63" font-size="6.5" fill="#7a5600">5MB cap &middot; 5 hops &middot; 10s</text>
         <path d="M412 45 L434 45" stroke="#141538" stroke-width="2.2"/>
-        <rect x="436" y="16" width="120" height="58" rx="8" fill="#edf1ff" stroke="#2847D8" stroke-width="1.3"/>
-        <text x="496" y="40" font-size="8.2" font-weight="800" fill="#2847D8">DomAnalyzer</text>
-        <text x="496" y="54" font-size="6.6" fill="#2f3f8f">Pixels, H1, Schema, Hash</text>
+        <rect x="436" y="16" width="120" height="58" rx="8" fill="#e6f4ee" stroke="#057A4B" stroke-width="1.3"/>
+        <text x="496" y="40" font-size="8.2" font-weight="800" fill="#057A4B">DomAnalyzer</text>
+        <text x="496" y="54" font-size="6.6" fill="#045735">Pixels, H1, Schema, Hash</text>
         <path d="M558 45 L580 45" stroke="#141538" stroke-width="2.2"/>
         <rect x="582" y="16" width="110" height="58" rx="8" fill="#147a4c"/>
         <text x="637" y="40" font-size="8.2" font-weight="800" fill="#fff">Score 0&ndash;100</text>
@@ -596,8 +593,8 @@
   <div class="svg-box">
     <svg viewBox="0 0 700 72" xmlns="http://www.w3.org/2000/svg">
       <rect x="14" y="14" width="302" height="30" rx="5" fill="#141538"/>
-      <rect x="319" y="14" width="168" height="30" rx="5" fill="#2847D8"/>
-      <rect x="490" y="14" width="97" height="30" rx="5" fill="#FFD41D"/>
+      <rect x="319" y="14" width="168" height="30" rx="5" fill="#057A4B"/>
+      <rect x="490" y="14" width="97" height="30" rx="5" fill="#FFD90A"/>
       <rect x="590" y="14" width="96" height="30" rx="5" fill="#147a4c"/>
       <g font-family="Segoe UI" text-anchor="middle" font-weight="800" font-size="8.2">
         <text x="165" y="33" fill="#fff">45%  log(Referring Domains)</text>
@@ -615,8 +612,8 @@
       <g font-family="Segoe UI" text-anchor="middle">
         <rect x="14" y="24" width="138" height="46" rx="8" fill="#141538"/>
         <text x="83" y="45" font-size="8.2" font-weight="800" fill="#fff">Enter Seed Keyword</text>
-        <text x="83" y="59" font-size="6.8" fill="#FFD41D">e.g. ceramic coating</text>
-        <path d="M154 47 L180 47" stroke="#2847D8" stroke-width="2.2"/>
+        <text x="83" y="59" font-size="6.8" fill="#FFD90A">e.g. ceramic coating</text>
+        <path d="M154 47 L180 47" stroke="#057A4B" stroke-width="2.2"/>
         <polygon points="245,10 318,47 245,84 172,47" fill="#fff8d4" stroke="#e4c245" stroke-width="1.5"/>
         <text x="245" y="44" font-size="7.2" font-weight="800" fill="#7a5600">DataForSEO</text>
         <text x="245" y="55" font-size="7.2" font-weight="800" fill="#7a5600">in env.php?</text>
@@ -627,16 +624,16 @@
         <text x="455" y="22" font-size="7.8" font-weight="800" fill="#147a4c">Live Volume, CPC &amp; KD</text>
         <text x="455" y="34" font-size="6.5" fill="#145c3b">30-day MySQL cache ($0 repeats)</text>
         <!-- No branch -->
-        <path d="M318 59 L368 69" stroke="#2847D8" stroke-width="2"/>
-        <text x="342" y="75" font-size="6.8" font-weight="800" fill="#2847D8">NO</text>
-        <rect x="372" y="52" width="166" height="36" rx="7" fill="#edf1ff" stroke="#2847D8"/>
-        <text x="455" y="68" font-size="7.8" font-weight="800" fill="#2847D8">Site Crawl Ideas Fallback</text>
-        <text x="455" y="80" font-size="6.5" fill="#2f3f8f">From site pages (volume stays empty)</text>
+        <path d="M318 59 L368 69" stroke="#057A4B" stroke-width="2"/>
+        <text x="342" y="75" font-size="6.8" font-weight="800" fill="#057A4B">NO</text>
+        <rect x="372" y="52" width="166" height="36" rx="7" fill="#e6f4ee" stroke="#057A4B"/>
+        <text x="455" y="68" font-size="7.8" font-weight="800" fill="#057A4B">Site Crawl Ideas Fallback</text>
+        <text x="455" y="80" font-size="6.5" fill="#045735">From site pages (volume stays empty)</text>
         <!-- Track button -->
         <path d="M540 24 L568 47 M540 70 L568 47" stroke="#141538" stroke-width="2"/>
-        <rect x="570" y="24" width="118" height="46" rx="8" fill="#2847D8"/>
+        <rect x="570" y="24" width="118" height="46" rx="8" fill="#057A4B"/>
         <text x="629" y="45" font-size="8.2" font-weight="800" fill="#fff">Click Track</text>
-        <text x="629" y="59" font-size="6.8" fill="#dce3ff">Moves to Tracked list</text>
+        <text x="629" y="59" font-size="6.8" fill="#d9f0e5">Moves to Tracked list</text>
       </g>
     </svg>
   </div>
@@ -663,8 +660,8 @@ car detailing sydney,14,2026-12-20</pre>
           <text x="14" y="29" font-family="Segoe UI" font-size="6.5" fill="#5e6485">#1</text>
           <text x="10" y="59" font-family="Segoe UI" font-size="6.5" fill="#5e6485">#10</text>
           <text x="10" y="89" font-family="Segoe UI" font-size="6.5" fill="#5e6485">#20</text>
-          <polyline points="42,84 94,76 146,68 198,55 250,42 296,34" fill="none" stroke="#2847D8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="42" cy="84" r="3.5" fill="#141538"/><circle cx="146" cy="68" r="3.5" fill="#2847D8"/><circle cx="296" cy="34" r="4.5" fill="#147a4c"/>
+          <polyline points="42,84 94,76 146,68 198,55 250,42 296,34" fill="none" stroke="#057A4B" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="42" cy="84" r="3.5" fill="#141538"/><circle cx="146" cy="68" r="3.5" fill="#057A4B"/><circle cx="296" cy="34" r="4.5" fill="#147a4c"/>
           <text x="296" y="102" text-anchor="end" font-family="Segoe UI" font-size="6.5" font-weight="700" fill="#147a4c">Sample charts stay separate from GSC KPIs</text>
         </svg>
       </div>
@@ -686,10 +683,10 @@ car detailing sydney,14,2026-12-20</pre>
         <svg viewBox="0 0 320 120" xmlns="http://www.w3.org/2000/svg">
           <g font-family="Segoe UI">
             <rect x="12" y="8" width="296" height="30" rx="6" fill="#147a4c"/>
-            <text x="24" y="21" font-size="7.5" font-weight="900" fill="#FFD41D">PRIORITY 1</text>
+            <text x="24" y="21" font-size="7.5" font-weight="900" fill="#FFD90A">PRIORITY 1</text>
             <text x="24" y="32" font-size="7.8" font-weight="700" fill="#fff">Imported page_metrics CSV (search_console)</text>
-            <rect x="28" y="45" width="264" height="30" rx="6" fill="#2847D8"/>
-            <text x="40" y="58" font-size="7.5" font-weight="900" fill="#FFD41D">PRIORITY 2</text>
+            <rect x="28" y="45" width="264" height="30" rx="6" fill="#057A4B"/>
+            <text x="40" y="58" font-size="7.5" font-weight="900" fill="#FFD90A">PRIORITY 2</text>
             <text x="40" y="69" font-size="7.8" font-weight="700" fill="#fff">Live GSC API snapshots (auto-linked!)</text>
             <rect x="44" y="82" width="232" height="30" rx="6" fill="#f1f3fb" stroke="#b9c1df"/>
             <text x="160" y="95" text-anchor="middle" font-size="7.4" font-weight="800" fill="#141538">Neither available yet?</text>
@@ -704,8 +701,8 @@ car detailing sydney,14,2026-12-20</pre>
         <svg viewBox="0 0 320 120" xmlns="http://www.w3.org/2000/svg">
           <!-- Valid donut -->
           <circle cx="80" cy="54" r="30" fill="none" stroke="#e4e8f7" stroke-width="14"/>
-          <circle cx="80" cy="54" r="30" fill="none" stroke="#2847D8" stroke-width="14" stroke-dasharray="104 189" transform="rotate(-90 80 54)"/>
-          <circle cx="80" cy="54" r="30" fill="none" stroke="#FFD41D" stroke-width="14" stroke-dasharray="56 189" stroke-dashoffset="-104" transform="rotate(-90 80 54)"/>
+          <circle cx="80" cy="54" r="30" fill="none" stroke="#057A4B" stroke-width="14" stroke-dasharray="104 189" transform="rotate(-90 80 54)"/>
+          <circle cx="80" cy="54" r="30" fill="none" stroke="#FFD90A" stroke-width="14" stroke-dasharray="56 189" stroke-dashoffset="-104" transform="rotate(-90 80 54)"/>
           <circle cx="80" cy="54" r="30" fill="none" stroke="#141538" stroke-width="14" stroke-dasharray="29 189" stroke-dashoffset="-160" transform="rotate(-90 80 54)"/>
           <text x="80" y="57" text-anchor="middle" font-family="Segoe UI" font-size="7.5" font-weight="900" fill="#141538">SoV</text>
           <text x="80" y="101" text-anchor="middle" font-family="Segoe UI" font-size="7.2" font-weight="800" fill="#147a4c">&#10003; Own + Rival Ranked</text>
@@ -730,7 +727,7 @@ https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
   <div class="sub-h"><span class="sub-dot"></span>Visual Kanban Board &amp; Unified Status Names (<code>/tasks</code>)</div>
   <div class="kanban">
     <div class="kcol">
-      <div class="khd" style="background:#eef1fd; color:#2847D8;"><span>To do</span><span>1</span></div>
+      <div class="khd" style="background:#e6f4ee; color:#057A4B;"><span>To do</span><span>1</span></div>
       <div class="kcard"><strong>Fix meta pixel width</strong><span class="pill p-red">Urgent</span> <span style="color:#5e6485;">Due today</span></div>
     </div>
     <div class="kcol">
@@ -761,21 +758,21 @@ https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
     <span class="ph-tag">/ai</span>
   </div>
 
-  <div class="sub-h"><span class="sub-dot"></span>How LemonBoard Gets Smarter Every Single Week</div>
+  <div class="sub-h"><span class="sub-dot"></span>How RankLemon Gets Smarter Every Single Week</div>
   <div class="svg-box">
     <svg viewBox="0 0 700 176" xmlns="http://www.w3.org/2000/svg">
       <g font-family="Segoe UI" text-anchor="middle">
         <!-- Top row -->
         <rect x="14" y="16" width="142" height="58" rx="9" fill="#141538"/>
-        <text x="85" y="38" font-size="8.4" font-weight="800" fill="#FFD41D">1. Context + Memory</text>
+        <text x="85" y="38" font-size="8.4" font-weight="800" fill="#FFD90A">1. Context + Memory</text>
         <text x="85" y="51" font-size="6.6" fill="#cfd6f7">Top 5 Learned Rules</text>
         <text x="85" y="62" font-size="6.6" fill="#cfd6f7">+ 2 Golden Episodes + DOM</text>
-        <path d="M158 45 L186 45" stroke="#2847D8" stroke-width="2.5"/>
-        <rect x="188" y="16" width="142" height="58" rx="9" fill="#2847D8"/>
+        <path d="M158 45 L186 45" stroke="#057A4B" stroke-width="2.5"/>
+        <rect x="188" y="16" width="142" height="58" rx="9" fill="#057A4B"/>
         <text x="259" y="38" font-size="8.4" font-weight="800" fill="#fff">2. LLM Draft</text>
-        <text x="259" y="52" font-size="6.7" fill="#dce3ff">Strict JSON brief, meta,</text>
-        <text x="259" y="63" font-size="6.7" fill="#dce3ff">H1, body &amp; JSON-LD</text>
-        <path d="M332 45 L360 45" stroke="#2847D8" stroke-width="2.5"/>
+        <text x="259" y="52" font-size="6.7" fill="#d9f0e5">Strict JSON brief, meta,</text>
+        <text x="259" y="63" font-size="6.7" fill="#d9f0e5">H1, body &amp; JSON-LD</text>
+        <path d="M332 45 L360 45" stroke="#057A4B" stroke-width="2.5"/>
         <rect x="362" y="16" width="150" height="58" rx="9" fill="#fff8d4" stroke="#e4c245" stroke-width="1.5"/>
         <text x="437" y="38" font-size="8.4" font-weight="800" fill="#7a5600">3. Pre-Flight Critic</text>
         <text x="437" y="52" font-size="6.7" fill="#7a5600">5 Hard Gates (score &ge; 90)</text>
@@ -788,11 +785,11 @@ https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
         <!-- Return loop arrows -->
         <path d="M615 76 L615 104" stroke="#141538" stroke-width="2.2"/>
         <!-- Bottom row -->
-        <rect x="404" y="106" width="282" height="56" rx="9" fill="#edf1ff" stroke="#2847D8" stroke-width="1.3"/>
-        <text x="545" y="127" font-size="8.4" font-weight="800" fill="#2847D8">5. 03:00 AM Cron (train_agent.php)</text>
-        <text x="545" y="140" font-size="6.8" fill="#2f3f8f">Distills edits/rejects &rarr; vector rules (dedupe &ge; 0.90)</text>
-        <text x="545" y="151" font-size="6.8" fill="#2f3f8f">Global (*) rules wait for Lead/Admin approval</text>
-        <path d="M402 134 L366 134" stroke="#2847D8" stroke-width="2.2"/>
+        <rect x="404" y="106" width="282" height="56" rx="9" fill="#e6f4ee" stroke="#057A4B" stroke-width="1.3"/>
+        <text x="545" y="127" font-size="8.4" font-weight="800" fill="#057A4B">5. 03:00 AM Cron (train_agent.php)</text>
+        <text x="545" y="140" font-size="6.8" fill="#045735">Distills edits/rejects &rarr; vector rules (dedupe &ge; 0.90)</text>
+        <text x="545" y="151" font-size="6.8" fill="#045735">Global (*) rules wait for Lead/Admin approval</text>
+        <path d="M402 134 L366 134" stroke="#057A4B" stroke-width="2.2"/>
         <rect x="82" y="106" width="282" height="56" rx="9" fill="#e6f6ee" stroke="#147a4c" stroke-width="1.3"/>
         <text x="223" y="127" font-size="8.4" font-weight="800" fill="#147a4c">6. 02:00 AM Cron (gsc_outcomes.php)</text>
         <text x="223" y="140" font-size="6.8" fill="#145c3b">Checks Day 14 &amp; Day 28 GSC lift (&minus;10 to +10 reward)</text>
@@ -844,9 +841,9 @@ https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
   <div class="svg-box">
     <svg viewBox="0 0 700 100" xmlns="http://www.w3.org/2000/svg">
       <g font-family="Segoe UI" text-anchor="middle">
-        <rect x="12" y="20" width="144" height="60" rx="8" fill="#edf1ff" stroke="#2847D8"/>
-        <text x="84" y="42" font-size="8.2" font-weight="800" fill="#2847D8">1. Build Report</text>
-        <text x="84" y="55" font-size="6.8" fill="#2f3f8f">Scoped to Client + Website</text>
+        <rect x="12" y="20" width="144" height="60" rx="8" fill="#e6f4ee" stroke="#057A4B"/>
+        <text x="84" y="42" font-size="8.2" font-weight="800" fill="#057A4B">1. Build Report</text>
+        <text x="84" y="55" font-size="6.8" fill="#045735">Scoped to Client + Website</text>
         <text x="84" y="66" font-size="6.6" fill="#5e6485">Unaudited = "No audit yet"</text>
         <path d="M158 50 L186 50" stroke="#141538" stroke-width="2.2"/>
         <rect x="188" y="20" width="150" height="60" rx="8" fill="#fff8d4" stroke="#e4c245"/>
@@ -855,8 +852,8 @@ https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
         <text x="263" y="66" font-size="6.6" fill="#7a5600">Resolved Issues &middot; Tasks</text>
         <path d="M340 50 L368 50" stroke="#141538" stroke-width="2.2"/>
         <rect x="370" y="20" width="146" height="60" rx="8" fill="#141538"/>
-        <text x="443" y="42" font-size="8.2" font-weight="800" fill="#FFD41D">3. Generate PDF</text>
-        <text x="443" y="55" font-size="6.8" fill="#dce3ff">Multi-page %PDF-1.4</text>
+        <text x="443" y="42" font-size="8.2" font-weight="800" fill="#FFD90A">3. Generate PDF</text>
+        <text x="443" y="55" font-size="6.8" fill="#d9f0e5">Multi-page %PDF-1.4</text>
         <text x="443" y="66" font-size="6.6" fill="#b4bde6">Download PDF ready</text>
         <path d="M518 50 L546 50" stroke="#147a4c" stroke-width="2.2"/>
         <rect x="548" y="20" width="140" height="60" rx="8" fill="#147a4c"/>
@@ -873,7 +870,7 @@ https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
       <!-- Outer domain folder -->
       <rect x="10" y="10" width="446" height="162" rx="10" fill="#fff" stroke="#141538" stroke-width="2"/>
       <rect x="10" y="10" width="446" height="24" rx="8" fill="#141538"/>
-      <text x="22" y="26" font-family="Consolas" font-size="8.2" font-weight="700" fill="#FFD41D">/home2/paintingbydesign/lemonboard.paintingbydesignsydney.com.au/</text>
+      <text x="22" y="26" font-family="Consolas" font-size="8.2" font-weight="700" fill="#FFD90A">/home2/paintingbydesign/lemonboard.paintingbydesignsydney.com.au/</text>
       <!-- Public area -->
       <rect x="22" y="44" width="204" height="116" rx="8" fill="#e6f6ee" stroke="#147a4c" stroke-width="1.4"/>
       <text x="34" y="60" font-family="Segoe UI" font-size="7.8" font-weight="800" fill="#147a4c">&#10003; PUBLIC (Browser Accessible)</text>
@@ -893,17 +890,17 @@ https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
       <text x="250" y="133" font-family="Consolas" font-size="7.2" fill="#7d1f28">storage/exports/  (750)</text>
       <text x="250" y="148" font-family="Segoe UI" font-size="6.8" font-weight="700" fill="#be2634">Verified 403 live in browser!</text>
       <!-- Right side: MySQL + Crons -->
-      <rect x="476" y="14" width="212" height="66" rx="10" fill="#edf1ff" stroke="#2847D8" stroke-width="1.8"/>
-      <text x="582" y="34" text-anchor="middle" font-family="Segoe UI" font-size="9" font-weight="800" fill="#2847D8">cPanel MySQL 8 Database</text>
-      <text x="582" y="49" text-anchor="middle" font-family="Consolas" font-size="7.1" fill="#2f3f8f">host: 'localhost' &middot; Migrations 001&ndash;006</text>
+      <rect x="476" y="14" width="212" height="66" rx="10" fill="#e6f4ee" stroke="#057A4B" stroke-width="1.8"/>
+      <text x="582" y="34" text-anchor="middle" font-family="Segoe UI" font-size="9" font-weight="800" fill="#057A4B">cPanel MySQL 8 Database</text>
+      <text x="582" y="49" text-anchor="middle" font-family="Consolas" font-size="7.1" fill="#045735">host: 'localhost' &middot; Migrations 001&ndash;006</text>
       <text x="582" y="63" text-anchor="middle" font-family="Segoe UI" font-size="7" fill="#5e6485">Tokens encrypted via AES-256-GCM</text>
-      <path d="M456 62 L476 50" stroke="#2847D8" stroke-width="2.2"/>
+      <path d="M456 62 L476 50" stroke="#057A4B" stroke-width="2.2"/>
       <rect x="476" y="96" width="212" height="76" rx="10" fill="#141538"/>
-      <text x="582" y="116" text-anchor="middle" font-family="Segoe UI" font-size="8.6" font-weight="800" fill="#FFD41D">3 cPanel Cron Clocks (UTC/Server)</text>
+      <text x="582" y="116" text-anchor="middle" font-family="Segoe UI" font-size="8.6" font-weight="800" fill="#FFD90A">3 cPanel Cron Clocks (UTC/Server)</text>
       <text x="492" y="134" font-family="Consolas" font-size="7" fill="#fff">&#9201; * * * * *   process_queue.php</text>
       <text x="492" y="148" font-family="Consolas" font-size="7" fill="#cfd6f7">&#9200; 0 2 * * *   gsc_outcomes.php</text>
       <text x="492" y="162" font-family="Consolas" font-size="7" fill="#cfd6f7">&#129504; 0 3 * * *   train_agent.php</text>
-      <path d="M476 130 L444 108" stroke="#FFD41D" stroke-width="2.2"/>
+      <path d="M476 130 L444 108" stroke="#FFD90A" stroke-width="2.2"/>
     </svg>
   </div>
 
@@ -945,7 +942,7 @@ https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
     </div>
     <div class="card card-blue">
       <h4><code>Too many attempts</code> on <code>/login</code></h4>
-      <p><strong>Cause:</strong> 5 failed logins within 15 minutes.<br/><strong>Fix:</strong> Wait 15 min, or run <code>DELETE FROM auth_rate_limits;</code> inside the LemonBoard DB in phpMyAdmin.</p>
+      <p><strong>Cause:</strong> 5 failed logins within 15 minutes.<br/><strong>Fix:</strong> Wait 15 min, or run <code>DELETE FROM auth_rate_limits;</code> inside the RankLemon DB in phpMyAdmin.</p>
     </div>
     <div class="card card-blue">
       <h4>503 &middot; <code>llm_not_configured</code></h4>
@@ -957,7 +954,7 @@ https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
     </div>
     <div class="card card-soft">
       <h4>Traffic Shows <code>Not available</code></h4>
-      <p><strong>Cause:</strong> No GSC sync or Page Metrics CSV imported yet.<br/><strong>Fix:</strong> Connect Search Console &amp; sync, or import a Page Metrics CSV (LemonBoard never fakes traffic).</p>
+      <p><strong>Cause:</strong> No GSC sync or Page Metrics CSV imported yet.<br/><strong>Fix:</strong> Connect Search Console &amp; sync, or import a Page Metrics CSV (RankLemon never fakes traffic).</p>
     </div>
   </div>
 
@@ -979,13 +976,11 @@ https://dir.example/l,https://rrcw.com.au/,RRCW,38,1</pre>
 
   <div style="text-align:center; margin-top:18px; padding-top:10px; border-top:1px solid var(--line);">
     <svg width="26" height="24" viewBox="0 0 120 112" fill="none" style="vertical-align:middle; margin-right:6px;">
-      <path d="M78 24 C78 10, 92 4, 108 6 C106 20, 95 29, 78 24 Z" fill="#2847D8"/>
-      <g transform="rotate(-18 56 60)"><path d="M11 60 C11 55, 16 52, 20 50 C25 32, 41 25, 58 25 C75 25, 90 32, 95 50 C99 52, 104 55, 104 60 C104 65, 99 68, 95 70 C90 88, 75 95, 58 95 C41 95, 25 88, 20 70 C16 68, 11 65, 11 60 Z" fill="#FFD41D"/></g>
-      <rect x="34" y="42" width="13" height="15" rx="3.5" fill="#141538"/><rect x="34" y="60" width="13" height="19" rx="3.5" fill="#141538"/>
-      <rect x="50" y="39" width="13" height="27" rx="3.5" fill="#141538"/><rect x="50" y="69" width="13" height="13" rx="3.5" fill="#141538"/>
-      <rect x="66" y="42" width="13" height="12" rx="3.5" fill="#141538"/><rect x="66" y="57" width="13" height="18" rx="3.5" fill="#2847D8"/>
+      <path d="M78 24 C78 10, 92 4, 108 6 C106 20, 95 29, 78 24 Z" fill="#057A4B"/>
+      <g transform="rotate(-18 56 60)"><path d="M11 60 C11 55, 16 52, 20 50 C25 32, 41 25, 58 25 C75 25, 90 32, 95 50 C99 52, 104 55, 104 60 C104 65, 99 68, 95 70 C90 88, 75 95, 58 95 C41 95, 25 88, 20 70 C16 68, 11 65, 11 60 Z" fill="#FFD90A"/></g>
+      <rect x="35" y="58" width="12" height="22" rx="3.5" fill="#141538"/><rect x="51" y="47" width="12" height="33" rx="3.5" fill="#141538"/><rect x="67" y="34" width="12" height="46" rx="3.5" fill="#057A4B"/>
     </svg>
-    <strong style="color:var(--navy); font-size:9pt;">LemonBoard SEO Operations Platform</strong>
+    <strong style="color:var(--navy); font-size:9pt;">RankLemon SEO Operations Platform</strong>
     <span style="color:var(--muted); font-size:7.8pt;"> &middot; Visual End-to-End User Manual v1.0 &middot; https://lemonboard.paintingbydesignsydney.com.au</span>
   </div>
 </section>
