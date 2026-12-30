@@ -239,7 +239,11 @@ final class DeliveryController
     public function aiHistory(Request $request, array $params, mixed $context): Response
     {
         $clientId = trim((string) $request->query('clientId', ''));
-        return Response::ok($this->repo($context)->aiHistory($clientId !== '' ? $clientId : null));
+        $websiteId = trim((string) ($request->query('websiteId', '') ?: $request->query('projectId', '')));
+        return Response::ok($this->repo($context)->aiHistory(
+            $clientId !== '' ? $clientId : null,
+            $websiteId !== '' ? $websiteId : null
+        ));
     }
 
     public function aiGenerate(Request $request, array $params, mixed $context): Response
@@ -270,6 +274,11 @@ final class DeliveryController
     public function connectGsc(Request $request, array $params, mixed $context): Response
     {
         return Response::ok($this->repo($context)->connectGsc($this->projectId($params), $request->body()));
+    }
+
+    public function disconnectGsc(Request $request, array $params, mixed $context): Response
+    {
+        return Response::ok($this->repo($context)->disconnectGsc($this->projectId($params)));
     }
 
     private function repo(mixed $context): DeliveryRepository

@@ -119,6 +119,9 @@ final class DeliveryRepository extends TenantRepository
         $keyword = $this->cleanKeyword((string) ($input['keyword'] ?? ''));
         $device = $this->enum((string) ($input['device'] ?? 'desktop'), ['desktop', 'mobile'], 'desktop');
         $location = trim((string) ($input['location'] ?? ''));
+        if ($location === '') {
+            $location = $this->defaultProjectLocation($projectId);
+        }
         $existing = $this->fetchOneScoped(
             'SELECT id FROM tracked_keywords
              WHERE workspace_id = :workspace_id AND project_id = :project_id AND keyword = :keyword AND device = :device AND location = :location
@@ -279,22 +282,45 @@ final class DeliveryRepository extends TenantRepository
      */
     public function importKeywords(string $projectId, string $csv): array
     {
-        $this->requireProject($projectId);
+        $project = $this->requireProject($projectId);
+        $defaultLocation = $this->defaultProjectLocation($projectId);
         $table = $this->csvTable($csv);
         $imported = 0;
         $skipped = 0;
         foreach ($table['rows'] as $row) {
-            $keyword = trim((string) ($row['keyword'] ?? $row['term'] ?? $row['query'] ?? ($table['headerless'] ? ($row[0] ?? '') : '')));
+            if ($table['headerless']) {
+                $parsed = $this->parseHeaderlessKeywordRow($row);
+                $keyword = $parsed['keyword'];
+                $volumeVal = $parsed['searchVolume'];
+                $kdVal = $parsed['difficulty'];
+                $cpcVal = $parsed['cpc'];
+                $intentVal = 'commercial';
+                $locationVal = $defaultLocation;
+                $deviceVal = 'desktop';
+            } else {
+                $keyword = $this->csvValue($row, ['keyword', 'topqueries', 'query', 'searchquery', 'term', 'keyphrase']) ?? '';
+                $volumeRaw = $this->csvValue($row, ['searchvolume', 'volume', 'avgmonthlysearches', 'monthlysearches', 'vol', 'searches']);
+                $kdRaw = $this->csvValue($row, ['difficulty', 'kd', 'sd', 'seodifficulty', 'keyworddifficulty', 'seo_difficulty']);
+                $cpcRaw = $this->csvValue($row, ['cpc', 'costperclick']);
+                $volumeVal = $volumeRaw !== null ? $this->csvNumber($volumeRaw) : null;
+                $kdVal = $kdRaw !== null ? $this->csvNumber($kdRaw) : null;
+                $cpcVal = $cpcRaw !== null ? $this->csvNumber($cpcRaw) : null;
+                $intentVal = $this->csvValue($row, ['intent', 'searchintent']) ?? 'commercial';
+                $locationVal = $this->csvValue($row, ['location', 'country', 'market']) ?? $defaultLocation;
+                $deviceVal = $this->csvValue($row, ['device']) ?? 'desktop';
+            }
             if ($keyword === '') {
                 continue;
             }
             try {
                 $this->createKeyword($projectId, [
                     'keyword' => $keyword,
-                    'searchVolume' => $row['searchvolume'] ?? $row['volume'] ?? null,
-                    'intent' => $row['intent'] ?? 'commercial',
-                    'location' => $row['location'] ?? '',
-                    'device' => $row['device'] ?? 'desktop',
+                    'searchVolume' => $volumeVal,
+                    'difficulty' => $kdVal,
+                    'cpc' => $cpcVal,
+                    'intent' => $intentVal,
+                    'location' => $locationVal,
+                    'device' => $deviceVal,
                     'source' => 'import',
                 ]);
                 $imported++;
@@ -305,6 +331,9 @@ final class DeliveryRepository extends TenantRepository
                 }
                 throw $e;
             }
+        }
+        if ($imported === 0 && $skipped === 0) {
+            throw new HttpException(422, 'csv_no_matching_rows', $this->csvNoMatchMessage($table['headers'], 'keyword, searchVolume, intent, location (or Top queries)'));
         }
         $dashboard = $this->keywordDashboard($projectId);
 
@@ -320,15 +349,22 @@ final class DeliveryRepository extends TenantRepository
         $table = $this->csvTable($csv);
         $imported = 0;
         foreach ($table['rows'] as $row) {
-            $keyword = trim((string) ($row['keyword'] ?? $row['query'] ?? ($table['headerless'] ? ($row[0] ?? '') : '')));
-            $position = $row['position'] ?? $row['rank'] ?? $row['rankposition'] ?? ($table['headerless'] ? ($row[1] ?? null) : null);
-            $recorded = $row['date'] ?? $row['recordedat'] ?? ($table['headerless'] ? ($row[2] ?? null) : null);
-            if ($keyword === '' || !is_numeric($position)) {
+            $keyword = $this->csvValue($row, ['keyword', 'topqueries', 'query', 'searchquery', 'term', 'keyphrase'])
+                ?? ($table['headerless'] ? trim((string) ($row[0] ?? '')) : '');
+            $positionRaw = $this->csvValue($row, ['position', 'rank', 'rankposition', 'averageposition', 'avgposition', 'currentposition', 'googleposition'])
+                ?? ($table['headerless'] ? ($row[1] ?? null) : null);
+            $recorded = $this->csvValue($row, ['date', 'recordedat', 'snapshotdate', 'checkedat'])
+                ?? ($table['headerless'] ? ($row[2] ?? null) : null);
+            $position = $positionRaw !== null ? $this->csvNumber($positionRaw) : null;
+            if ($keyword === '' || $position === null || $position <= 0) {
                 continue;
             }
             $keywordId = $this->findOrCreateKeywordId($projectId, $keyword);
-            $this->insertRanking($keywordId, (int) $position, 'import', $this->parseDate($recorded));
+            $this->insertRanking($keywordId, (int) round($position), 'import', $this->parseDate($recorded));
             $imported++;
+        }
+        if ($imported === 0) {
+            throw new HttpException(422, 'csv_no_matching_rows', $this->csvNoMatchMessage($table['headers'], 'keyword, position, date (or GSC Queries CSV: Top queries, Position)'));
         }
 
         return $this->keywordDashboard($projectId) + ['imported' => $imported];
@@ -400,12 +436,12 @@ final class DeliveryRepository extends TenantRepository
             ['project_id' => $projectId]
         );
         $metricsSource = $metrics !== [] ? 'search_console' : '';
-        // Automatically link live Search Console API snapshots when CSV page_metrics have not been imported.
+        // Automatically link live Search Console API/CSV snapshots when page_metrics have not been imported.
         if ($metrics === []) {
             try {
                 $gscRows = $this->fetchAllScoped(
                     'SELECT snapshot_date AS metric_date, page_url AS url, clicks, impressions, ctr,
-                            avg_position AS average_position, clicks AS organic_traffic
+                            avg_position AS average_position, clicks AS organic_traffic, source
                      FROM gsc_page_query_snapshots
                      WHERE workspace_id = :workspace_id AND project_id = :project_id
                      ORDER BY snapshot_date ASC',
@@ -413,7 +449,7 @@ final class DeliveryRepository extends TenantRepository
                 );
                 if ($gscRows !== []) {
                     $metrics = $gscRows;
-                    $metricsSource = 'gsc_api';
+                    $metricsSource = (string) ($gscRows[0]['source'] ?? 'gsc_api');
                 }
             } catch (\Throwable) {
                 $metrics = [];
@@ -454,6 +490,7 @@ final class DeliveryRepository extends TenantRepository
             $byUrl[$url]['impressions'] += (int) $metric['impressions'];
             $byUrl[$url]['organicTraffic'] += (int) $metric['organic_traffic'];
         }
+        ksort($byDate);
         usort($byUrl, static fn (array $a, array $b): int => $b['clicks'] <=> $a['clicks']);
 
         $keywordRows = $this->keywordDashboard($projectId)['keywords'];
@@ -552,11 +589,15 @@ final class DeliveryRepository extends TenantRepository
         $competitorSlices = [];
         foreach ($competitors as $competitor) {
             if (($competitor['visibilityScore'] ?? 0) > 0) {
-                $competitorSlices[] = ['name' => $competitor['name'], 'share' => $competitor['visibilityScore']];
+                $competitorSlices[] = [
+                    'name' => $competitor['name'],
+                    'domain' => $competitor['domain'],
+                    'share' => $competitor['visibilityScore'],
+                ];
             }
         }
         if ($ownScore > 0 && $competitorSlices !== []) {
-            $voice[] = ['name' => (string) $project['domain'], 'share' => $ownScore];
+            $voice[] = ['name' => (string) $project['domain'], 'domain' => (string) $project['domain'], 'share' => $ownScore];
             array_push($voice, ...$competitorSlices);
         }
         $voiceTotal = array_sum(array_column($voice, 'share'));
@@ -592,10 +633,25 @@ final class DeliveryRepository extends TenantRepository
         $liveReadings = $this->livePageReadings($projectId);
         $hasLive = $metrics !== [] || $liveRankings > 0 || $backlinkCount > 0 || $liveReadings !== null;
 
+        $gscConnected = false;
+        try {
+            $gscMeta = $this->fetchOneScoped(
+                'SELECT gsc_property_uri, gsc_oauth_tokens_enc FROM projects WHERE id = :id AND workspace_id = :workspace_id LIMIT 1',
+                ['id' => $projectId]
+            );
+            $gscConnected = is_array($gscMeta)
+                && trim((string) ($gscMeta['gsc_property_uri'] ?? '')) !== ''
+                && trim((string) ($gscMeta['gsc_oauth_tokens_enc'] ?? '')) !== '';
+        } catch (\Throwable) {
+            $gscConnected = false;
+        }
+
         return [
             'website' => ['id' => (string) $project['id'], 'domain' => (string) $project['domain']],
             'client' => ['id' => $this->clientIdForProject($projectId), 'companyName' => $this->clientNameForProject($projectId, (string) ($workspace['name'] ?? 'Workspace'))],
             'audience' => 'internal',
+            'gscConnected' => $gscConnected,
+            'gscPropertyUri' => isset($gscMeta['gsc_property_uri']) && $gscMeta['gsc_property_uri'] !== '' ? (string) $gscMeta['gsc_property_uri'] : null,
             'freshness' => [
                 'mode' => $hasLive ? 'live' : 'empty',
                 'lastUpdatedAt' => $liveReadings['auditedAt'] ?? $lastUpdated,
@@ -620,9 +676,9 @@ final class DeliveryRepository extends TenantRepository
                 'ranking' => $rankingTrend,
                 'keywordMovement' => $movementTrend,
                 'distribution' => [
-                    ['name' => 'Top 3', 'value' => $movement['top3']],
-                    ['name' => 'Top 10', 'value' => $movement['top10']],
-                    ['name' => 'Top 100', 'value' => $movement['top100']],
+                    ['bucket' => 'Top 3', 'count' => $movement['top3'], 'name' => 'Top 3', 'value' => $movement['top3']],
+                    ['bucket' => 'Top 10', 'count' => $movement['top10'], 'name' => 'Top 10', 'value' => $movement['top10']],
+                    ['bucket' => 'Top 100', 'count' => $movement['top100'], 'name' => 'Top 100', 'value' => $movement['top100']],
                 ],
             ],
             'topKeywords' => array_slice($topKeywords, 0, 50),
@@ -642,13 +698,17 @@ final class DeliveryRepository extends TenantRepository
     }
 
     /**
-     * @return array{imported: int}
+     * Imports Search Console / GA4 CSV (Pages, Queries, Dates, or combined page+query exports).
+     *
+     * @return array{imported: int, mode: string, headers: list<string>, matchedRankings: int}
      */
     public function importMetrics(string $projectId, string $csv): array
     {
-        $this->requireProject($projectId);
+        $project = $this->requireProject($projectId);
         $table = $this->csvTable($csv);
         $imported = 0;
+        $matchedRankings = 0;
+        $mode = 'pages';
         $now = gmdate('Y-m-d H:i:s');
         $stmt = $this->pdo->prepare(
             'INSERT INTO page_metrics (
@@ -657,43 +717,184 @@ final class DeliveryRepository extends TenantRepository
                 :id, :workspace_id, :project_id, :metric_date, :url, :clicks, :impressions, :ctr, :average_position, :organic_traffic, :created_at
              )'
         );
+        $gscInsert = null;
+        $gscCheck = null;
+        $gscUpdate = null;
+        try {
+            $gscCheck = $this->pdo->prepare(
+                'SELECT id FROM gsc_page_query_snapshots
+                 WHERE project_id = :project_id AND snapshot_date = :snapshot_date
+                   AND page_url_hash = :page_url_hash AND query_hash = :query_hash
+                 LIMIT 1'
+            );
+            $gscUpdate = $this->pdo->prepare(
+                'UPDATE gsc_page_query_snapshots
+                 SET clicks = :clicks, impressions = :impressions, ctr = :ctr,
+                     avg_position = :avg_position, source = :source, synced_at = :synced_at
+                 WHERE id = :id AND workspace_id = :workspace_id'
+            );
+            $gscInsert = $this->pdo->prepare(
+                'INSERT INTO gsc_page_query_snapshots (
+                    id, workspace_id, project_id, snapshot_date, page_url, page_url_hash,
+                    query_text, query_hash, clicks, impressions, ctr, avg_position, source, synced_at
+                 ) VALUES (
+                    :id, :workspace_id, :project_id, :snapshot_date, :page_url, :page_url_hash,
+                    :query_text, :query_hash, :clicks, :impressions, :ctr, :avg_position, :source, :synced_at
+                 )'
+            );
+        } catch (\Throwable) {
+            $gscInsert = null;
+        }
+        $trackedByName = [];
+        try {
+            foreach ($this->fetchAllScoped(
+                'SELECT id, keyword FROM tracked_keywords WHERE workspace_id = :workspace_id AND project_id = :project_id',
+                ['project_id' => $projectId]
+            ) as $kwRow) {
+                $trackedByName[strtolower(trim((string) $kwRow['keyword']))] = (string) $kwRow['id'];
+            }
+        } catch (\Throwable) {
+            $trackedByName = [];
+        }
+
         foreach ($table['rows'] as $row) {
-            $url = trim((string) ($row['url'] ?? $row['page'] ?? ''));
-            if ($url === '') {
+            if (!is_array($row)) {
                 continue;
             }
-            $ctr = $row['ctr'] ?? 0;
-            if (is_string($ctr)) {
-                $ctr = rtrim($ctr, '%');
-                $ctr = is_numeric($ctr) && (float) $ctr > 1 ? ((float) $ctr / 100) : (float) $ctr;
+            $url = $this->csvValue($row, ['url', 'page', 'toppages', 'landingpage', 'landingpageurl', 'pageurl', 'targeturl', 'finalurl', 'address']);
+            $query = $this->csvValue($row, ['query', 'topqueries', 'keyword', 'searchquery', 'term', 'queries']);
+            $dateRaw = $this->csvValue($row, ['date', 'day', 'snapshotdate', 'metricdate', 'period']);
+            $clicksRaw = $this->csvValue($row, ['clicks', 'organicclicks', 'totalclicks']);
+            $impressionsRaw = $this->csvValue($row, ['impressions', 'organicimpressions', 'totalimpressions']);
+            $ctrRaw = $this->csvValue($row, ['ctr', 'clickthroughrate']);
+            $posRaw = $this->csvValue($row, ['position', 'averageposition', 'avgposition', 'rank', 'avgrank']);
+            $trafficRaw = $this->csvValue($row, ['organicsessions', 'organictraffic', 'sessions', 'visits', 'users', 'totalusers']);
+
+            $clicks = (int) round($this->csvNumber($clicksRaw ?? '0') ?? 0);
+            $impressions = (int) round($this->csvNumber($impressionsRaw ?? '0') ?? 0);
+            $position = $posRaw !== null ? $this->csvNumber($posRaw) : null;
+            $traffic = $trafficRaw !== null ? (int) round($this->csvNumber($trafficRaw) ?? $clicks) : $clicks;
+            $ctr = $this->parseCtr($ctrRaw, $clicks, $impressions);
+            $metricDate = $this->parseDate($dateRaw, true);
+
+            // Need at least one identifying dimension (url, query, or date with clicks/impressions)
+            if ($url === null && $query === null && ($dateRaw === null || ($clicksRaw === null && $impressionsRaw === null))) {
+                continue;
             }
+
+            if ($query !== null && $gscInsert !== null && $gscCheck !== null && $gscUpdate !== null) {
+                $mode = $url !== null ? 'page_query' : 'queries';
+                $pageVal = substr($url ?? ('https://' . (string) $project['domain'] . '/'), 0, 2048);
+                $queryVal = substr($query, 0, 512);
+                $pageHash = hash('sha256', $pageVal);
+                $queryHash = hash('sha256', strtolower($queryVal));
+                $gscCheck->execute([
+                    'project_id' => $projectId,
+                    'snapshot_date' => $metricDate,
+                    'page_url_hash' => $pageHash,
+                    'query_hash' => $queryHash,
+                ]);
+                $existingId = $gscCheck->fetchColumn();
+                if (is_string($existingId) && $existingId !== '') {
+                    $gscUpdate->execute([
+                        'clicks' => max(0, $clicks),
+                        'impressions' => max(0, $impressions),
+                        'ctr' => $ctr,
+                        'avg_position' => $position ?? 0.0,
+                        'source' => 'gsc_csv',
+                        'synced_at' => $now,
+                        'id' => $existingId,
+                        'workspace_id' => $this->workspaceId(),
+                    ]);
+                } else {
+                    $gscInsert->execute([
+                        'id' => Uuid::v4(),
+                        'workspace_id' => $this->workspaceId(),
+                        'project_id' => $projectId,
+                        'snapshot_date' => $metricDate,
+                        'page_url' => $pageVal,
+                        'page_url_hash' => $pageHash,
+                        'query_text' => $queryVal,
+                        'query_hash' => $queryHash,
+                        'clicks' => max(0, $clicks),
+                        'impressions' => max(0, $impressions),
+                        'ctr' => $ctr,
+                        'avg_position' => $position ?? 0.0,
+                        'source' => 'gsc_csv',
+                        'synced_at' => $now,
+                    ]);
+                }
+                // Update matching tracked keyword ranking from real GSC avg position
+                $kwKey = strtolower(trim($queryVal));
+                if ($position !== null && $position > 0 && isset($trackedByName[$kwKey])) {
+                    $this->insertRanking($trackedByName[$kwKey], (int) max(1, round($position)), 'gsc_csv', $metricDate . ' 00:00:00');
+                    $matchedRankings++;
+                }
+                $imported++;
+                continue;
+            }
+
+            $metricUrl = substr($url ?? ($query !== null ? ('query:' . $query) : '/'), 0, 2048);
             $stmt->execute([
                 'id' => Uuid::v4(),
                 'workspace_id' => $this->workspaceId(),
                 'project_id' => $projectId,
-                'metric_date' => $this->parseDate($row['date'] ?? null, true),
-                'url' => substr($url, 0, 2048),
-                'clicks' => (int) ($row['clicks'] ?? 0),
-                'impressions' => (int) ($row['impressions'] ?? 0),
-                'ctr' => (float) $ctr,
-                'average_position' => is_numeric($row['position'] ?? $row['averageposition'] ?? null) ? (float) ($row['position'] ?? $row['averageposition']) : null,
-                'organic_traffic' => (int) ($row['organicsessions'] ?? $row['organictraffic'] ?? $row['sessions'] ?? $row['clicks'] ?? 0),
+                'metric_date' => $metricDate,
+                'url' => $metricUrl,
+                'clicks' => max(0, $clicks),
+                'impressions' => max(0, $impressions),
+                'ctr' => $ctr,
+                'average_position' => $position,
+                'organic_traffic' => max(0, $traffic),
                 'created_at' => $now,
             ]);
+            if ($query !== null && $position !== null && $position > 0) {
+                $kwKey = strtolower(trim($query));
+                if (isset($trackedByName[$kwKey])) {
+                    $this->insertRanking($trackedByName[$kwKey], (int) max(1, round($position)), 'gsc_csv', $metricDate . ' 00:00:00');
+                    $matchedRankings++;
+                }
+            }
             $imported++;
         }
 
-        return ['imported' => $imported];
+        if ($imported === 0) {
+            throw new HttpException(
+                422,
+                'csv_no_matching_rows',
+                $this->csvNoMatchMessage($table['headers'], 'GSC Pages (Top pages, Clicks, Impressions, CTR, Position), GSC Queries (Top queries, Clicks, Impressions, CTR, Position), GSC Dates (Date, Clicks, Impressions), or GA4 (date, url, organicSessions)')
+            );
+        }
+
+        return [
+            'imported' => $imported,
+            'mode' => $mode,
+            'headers' => $table['headers'],
+            'matchedRankings' => $matchedRankings,
+        ];
     }
 
     /**
-     * @return array{imported: int}
+     * Imports backlinks from Ahrefs, Semrush, Moz, Google Search Console Links, or custom CSV/TSV exports.
+     *
+     * @return array{imported: int, skippedDuplicates: int, headers: list<string>}
      */
     public function importBacklinks(string $projectId, string $csv): array
     {
-        $this->requireProject($projectId);
+        $project = $this->requireProject($projectId);
         $table = $this->csvTable($csv);
         $imported = 0;
+        $skippedDuplicates = 0;
+        $defaultTarget = 'https://' . (string) $project['domain'] . '/';
+
+        $existing = [];
+        foreach ($this->fetchAllScoped(
+            'SELECT source_url, target_url FROM backlinks WHERE workspace_id = :workspace_id AND project_id = :project_id',
+            ['project_id' => $projectId]
+        ) as $row) {
+            $existing[strtolower((string) $row['source_url']) . '|' . strtolower((string) $row['target_url'])] = true;
+        }
+
         $stmt = $this->pdo->prepare(
             'INSERT INTO backlinks (
                 id, workspace_id, project_id, source_url, target_url, anchor_text, domain_authority, is_dofollow, discovered_at
@@ -702,26 +903,85 @@ final class DeliveryRepository extends TenantRepository
              )'
         );
         foreach ($table['rows'] as $row) {
-            $source = trim((string) ($row['sourceurl'] ?? $row['source'] ?? $row['url'] ?? ''));
+            if (!is_array($row)) {
+                continue;
+            }
+            $sourceRaw = $this->csvValue($row, [
+                'sourceurl', 'source', 'referringpageurl', 'referringpage', 'sourcepage',
+                'linkingpageurl', 'linkingpage', 'fromurl', 'from', 'referringdomain',
+                'linkingsite', 'site', 'domain', 'url', 'page',
+            ]);
+            if ($sourceRaw === null) {
+                continue;
+            }
+            $source = $this->normalizeBacklinkUrl($sourceRaw);
             if ($source === '') {
                 continue;
             }
-            $follow = strtolower((string) ($row['dofollow'] ?? $row['isdofollow'] ?? $row['rel'] ?? 'true'));
+            $targetRaw = $this->csvValue($row, ['targeturl', 'target', 'targetpage', 'targetpages', 'destination', 'tourl', 'to', 'linkedpage']);
+            $target = $targetRaw !== null && !is_numeric($targetRaw) ? $this->normalizeBacklinkUrl($targetRaw) : $defaultTarget;
+            if ($target === '') {
+                $target = $defaultTarget;
+            }
+
+            $dedupKey = strtolower($source) . '|' . strtolower($target);
+            if (isset($existing[$dedupKey])) {
+                $skippedDuplicates++;
+                continue;
+            }
+            $existing[$dedupKey] = true;
+
+            $authorityRaw = $this->csvValue($row, ['domainauthority', 'da', 'domainrating', 'dr', 'authorityscore', 'as', 'domainascore', 'pageascore', 'ascore', 'rating']);
+            $authority = $authorityRaw !== null ? $this->csvNumber($authorityRaw) : null;
+            if ($authority !== null) {
+                $authority = max(0, min(100, (int) round($authority)));
+            }
+
+            $isDofollow = 1;
+            $nofollowCol = $this->csvValue($row, ['nofollow']);
+            $dofollowCol = $this->csvValue($row, ['isdofollow', 'dofollow', 'follow']);
+            $typeCol = $this->csvValue($row, ['rel', 'linktype', 'type', 'linkattribute', 'attributes']);
+            if ($nofollowCol !== null) {
+                $isDofollow = in_array(strtolower($nofollowCol), ['1', 'true', 'yes', 'nofollow'], true) ? 0 : 1;
+            } elseif ($dofollowCol !== null) {
+                $isDofollow = in_array(strtolower($dofollowCol), ['0', 'false', 'no', 'nofollow'], true) ? 0 : 1;
+            } elseif ($typeCol !== null) {
+                $tLower = strtolower($typeCol);
+                if (str_contains($tLower, 'nofollow') || str_contains($tLower, 'ugc') || str_contains($tLower, 'sponsored')) {
+                    $isDofollow = 0;
+                }
+            }
+
+            $anchor = $this->csvValue($row, ['anchortext', 'anchor', 'linktext', 'text']) ?? '';
+            $dateRaw = $this->csvValue($row, ['discoveredat', 'firstseen', 'lastseen', 'date', 'found', 'founddate']);
+
             $stmt->execute([
                 'id' => Uuid::v4(),
                 'workspace_id' => $this->workspaceId(),
                 'project_id' => $projectId,
                 'source_url' => substr($source, 0, 2048),
-                'target_url' => substr(trim((string) ($row['targeturl'] ?? $row['target'] ?? '')), 0, 2048),
-                'anchor_text' => substr(trim((string) ($row['anchortext'] ?? $row['anchor'] ?? '')), 0, 500),
-                'domain_authority' => is_numeric($row['domainauthority'] ?? $row['da'] ?? null) ? (int) ($row['domainauthority'] ?? $row['da']) : null,
-                'is_dofollow' => in_array($follow, ['0', 'false', 'nofollow', 'no'], true) ? 0 : 1,
-                'discovered_at' => $this->parseDate($row['discoveredat'] ?? $row['date'] ?? null),
+                'target_url' => substr($target, 0, 2048),
+                'anchor_text' => substr($anchor, 0, 500),
+                'domain_authority' => $authority,
+                'is_dofollow' => $isDofollow,
+                'discovered_at' => $this->parseDate($dateRaw),
             ]);
             $imported++;
         }
 
-        return ['imported' => $imported];
+        if ($imported === 0 && $skippedDuplicates === 0) {
+            throw new HttpException(
+                422,
+                'csv_no_matching_rows',
+                $this->csvNoMatchMessage($table['headers'], 'Ahrefs (Referring page URL, Target URL, Anchor, Domain Rating), Semrush (Source url, Target url, Anchor, Authority Score), GSC Links (Site), or custom (sourceUrl, targetUrl, domainAuthority, anchorText, dofollow)')
+            );
+        }
+
+        return [
+            'imported' => $imported,
+            'skippedDuplicates' => $skippedDuplicates,
+            'headers' => $table['headers'],
+        ];
     }
 
     /**
@@ -824,20 +1084,29 @@ final class DeliveryRepository extends TenantRepository
              VALUES (:id, :workspace_id, :competitor_id, :keyword, :rank_position, :recorded_at)'
         );
         foreach ($table['rows'] as $row) {
-            $keyword = trim((string) ($row['keyword'] ?? $row['query'] ?? ($table['headerless'] ? ($row[0] ?? '') : '')));
+            if (!is_array($row)) {
+                continue;
+            }
+            $keyword = $this->csvValue($row, ['keyword', 'topqueries', 'query', 'searchquery', 'term'])
+                ?? ($table['headerless'] ? trim((string) ($row[0] ?? '')) : '');
             if ($keyword === '') {
                 continue;
             }
-            $position = $row['position'] ?? $row['rank'] ?? ($table['headerless'] ? ($row[1] ?? null) : null);
+            $positionRaw = $this->csvValue($row, ['position', 'rank', 'averageposition', 'avgposition', 'currentposition'])
+                ?? ($table['headerless'] ? ($row[1] ?? null) : null);
+            $position = $positionRaw !== null ? $this->csvNumber($positionRaw) : null;
             $stmt->execute([
                 'id' => Uuid::v4(),
                 'workspace_id' => $this->workspaceId(),
                 'competitor_id' => $competitorId,
                 'keyword' => substr($keyword, 0, 180),
-                'rank_position' => is_numeric($position) ? (int) $position : null,
-                'recorded_at' => $this->parseDate($row['date'] ?? null),
+                'rank_position' => $position !== null ? (int) round($position) : null,
+                'recorded_at' => $this->parseDate($this->csvValue($row, ['date', 'recordedat'])),
             ]);
             $imported++;
+        }
+        if ($imported === 0) {
+            throw new HttpException(422, 'csv_no_matching_rows', $this->csvNoMatchMessage($table['headers'], 'keyword, position, date'));
         }
 
         return ['imported' => $imported];
@@ -1467,9 +1736,16 @@ final class DeliveryRepository extends TenantRepository
     /**
      * @return array{requests: list<array<string, mixed>>}
      */
-    public function aiHistory(?string $clientId = null): array
+    public function aiHistory(?string $clientId = null, ?string $projectId = null): array
     {
-        if ($clientId !== null && $clientId !== '' && $this->hasColumn('projects', 'client_id')) {
+        if ($projectId !== null && $projectId !== '') {
+            $rows = $this->fetchAllScoped(
+                'SELECT * FROM ai_research_drafts
+                 WHERE workspace_id = :workspace_id AND project_id = :project_id
+                 ORDER BY created_at DESC LIMIT 50',
+                ['project_id' => $projectId]
+            );
+        } elseif ($clientId !== null && $clientId !== '' && $this->hasColumn('projects', 'client_id')) {
             $rows = $this->fetchAllScoped(
                 'SELECT d.* FROM ai_research_drafts d
                  INNER JOIN projects p ON p.id = d.project_id AND p.workspace_id = d.workspace_id
@@ -1509,14 +1785,15 @@ final class DeliveryRepository extends TenantRepository
         $labels = array_column($this->aiWorkflows()['workflows'], 'label', 'type');
         $publicUrl = str_starts_with($domain, 'http') ? $domain : 'https://' . $domain;
         $meta = 'Professional search guidance for ' . $domain . ', covering the pages, keywords, and technical checks already stored for this website.';
+        $evidenceSection = $projectId !== null ? $this->buildAiEvidenceSection($projectId, $type, $domain) : '';
         $body = "# " . ($labels[$type] ?? $type) . "\n\n"
             . "Target URL: {$publicUrl}\n"
             . "Page label: {$domain}\n"
             . "Meta description: {$meta}\n"
             . "JSON-LD description: {$meta}\n\n"
             . "This draft is grounded in workspace evidence for {$publicUrl}. It is internal until a lead reviews it.\n\n"
-            . ($instructions !== '' ? $instructions : 'No additional instructions provided.')
-            . "\n\n## Analyst context\nUse tracked keywords, the latest audit, and Search Console imports before sending anything to a client.\n";
+            . ($instructions !== '' ? "### Instructions\n{$instructions}\n\n" : '')
+            . $evidenceSection;
         $id = Uuid::v4();
         $stmt = $this->pdo->prepare(
             'INSERT INTO ai_research_drafts (
@@ -1630,6 +1907,16 @@ final class DeliveryRepository extends TenantRepository
         }
         $refresh = trim((string) ($input['refreshToken'] ?? ''));
         $serviceAccount = $input['serviceAccount'] ?? null;
+        if (!is_array($serviceAccount) && isset($input['serviceAccountJson']) && is_string($input['serviceAccountJson']) && trim($input['serviceAccountJson']) !== '') {
+            $parsedSa = json_decode(trim($input['serviceAccountJson']), true);
+            if (!is_array($parsedSa) || empty($parsedSa['client_email']) || empty($parsedSa['private_key'])) {
+                throw new HttpException(422, 'validation_error', 'Service Account JSON must include client_email and private_key.');
+            }
+            $serviceAccount = $parsedSa;
+        }
+        if (is_array($serviceAccount) && (empty($serviceAccount['client_email']) || empty($serviceAccount['private_key']))) {
+            throw new HttpException(422, 'validation_error', 'Service Account JSON must include client_email and private_key.');
+        }
         $encrypted = null;
         if ($refresh !== '' || is_array($serviceAccount)) {
             if ($this->crypto === null) {
@@ -1660,6 +1947,28 @@ final class DeliveryRepository extends TenantRepository
             'domain' => (string) $project['domain'],
             'gscPropertyUri' => $property,
             'credentialsStored' => $encrypted !== null,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function disconnectGsc(string $projectId): array
+    {
+        $project = $this->requireProject($projectId);
+        $stmt = $this->pdo->prepare(
+            'UPDATE projects SET gsc_oauth_tokens_enc = NULL WHERE id = :id AND workspace_id = :workspace_id'
+        );
+        $stmt->execute([
+            'id' => $projectId,
+            'workspace_id' => $this->workspaceId(),
+        ]);
+
+        return [
+            'projectId' => $projectId,
+            'domain' => (string) $project['domain'],
+            'gscPropertyUri' => $project['gsc_property_uri'] ?? null,
+            'gscConnected' => false,
         ];
     }
 
@@ -1696,7 +2005,7 @@ final class DeliveryRepository extends TenantRepository
             'cpc' => $row['cpc'] !== null ? (float) $row['cpc'] : null,
             'intent' => (string) $row['intent'],
             'device' => (string) $row['device'],
-            'location' => (string) $row['location'],
+            'location' => trim((string) $row['location']) !== '' ? (string) $row['location'] : $this->defaultProjectLocation((string) $project['id']),
             'rankingSource' => $latest !== null ? (string) ($latest['source'] ?? '') : null,
             'language' => (string) $row['language_code'],
             'source' => (string) $row['source'],
@@ -2202,25 +2511,51 @@ final class DeliveryRepository extends TenantRepository
     }
 
     /**
-     * Parses CSV safely using php://temp + fgetcsv (supports quoted multiline cells) with 2 MB / 5,000-row caps.
+     * Parses CSV/TSV safely (handles UTF-8 & UTF-16 BOMs, auto-detects comma/tab/semicolon delimiters,
+     * recognizes GSC/Ahrefs/Semrush/Moz headers, and enforces 2 MB / 5,000-row caps).
      *
-     * @return array{headerless: bool, rows: list<array<string, string>|list<string>>}
+     * @return array{headerless: bool, headers: list<string>, rows: list<array<string, string>|list<string>>}
      */
     private function csvTable(string $csv): array
     {
         if (strlen($csv) > 2 * 1024 * 1024) {
             throw new HttpException(413, 'csv_too_large', 'CSV import exceeds the 2 MB limit.');
         }
-        $csv = preg_replace('/^\xEF\xBB\xBF/', '', $csv) ?? $csv;
+        // Handle UTF-16 exports (commonly produced by Ahrefs)
+        if (str_starts_with($csv, "\xFF\xFE")) {
+            $csv = mb_convert_encoding(substr($csv, 2), 'UTF-8', 'UTF-16LE');
+        } elseif (str_starts_with($csv, "\xFE\xFF")) {
+            $csv = mb_convert_encoding(substr($csv, 2), 'UTF-8', 'UTF-16BE');
+        } else {
+            $csv = preg_replace('/^\xEF\xBB\xBF/', '', $csv) ?? $csv;
+        }
+
+        // Auto-detect delimiter from first non-empty line
+        $delimiter = ',';
+        foreach (preg_split('/\r\n|\n|\r/', $csv) ?: [] as $sampleLine) {
+            if (trim($sampleLine) === '') {
+                continue;
+            }
+            $tabCount = substr_count($sampleLine, "\t");
+            $semiCount = substr_count($sampleLine, ';');
+            $commaCount = substr_count($sampleLine, ',');
+            if ($tabCount > $commaCount && $tabCount >= $semiCount) {
+                $delimiter = "\t";
+            } elseif ($semiCount > $commaCount && $semiCount > $tabCount) {
+                $delimiter = ';';
+            }
+            break;
+        }
+
         $stream = fopen('php://temp', 'r+b');
         if ($stream === false) {
-            return ['headerless' => true, 'rows' => []];
+            return ['headerless' => true, 'headers' => [], 'rows' => []];
         }
         fwrite($stream, $csv);
         rewind($stream);
 
         $first = null;
-        while (($row = fgetcsv($stream, 0, ',', '"', '')) !== false) {
+        while (($row = fgetcsv($stream, 0, $delimiter, '"', '')) !== false) {
             if ($row === [null] || array_filter($row, static fn ($c): bool => trim((string) $c) !== '') === []) {
                 continue;
             }
@@ -2229,11 +2564,23 @@ final class DeliveryRepository extends TenantRepository
         }
         if ($first === null) {
             fclose($stream);
-            return ['headerless' => true, 'rows' => []];
+            return ['headerless' => true, 'headers' => [], 'rows' => []];
         }
 
         $header = array_map(static fn (string $cell): string => strtolower(preg_replace('/[^a-z0-9]+/i', '', $cell) ?? ''), $first);
-        $known = ['keyword', 'query', 'term', 'url', 'page', 'clicks', 'impressions', 'sourceurl', 'position', 'rank', 'date'];
+        $known = [
+            'keyword', 'query', 'topqueries', 'searchquery', 'queries', 'term', 'keyphrase',
+            'url', 'page', 'toppages', 'landingpage', 'landingpageurl', 'pageurl', 'finalurl', 'address',
+            'clicks', 'organicclicks', 'totalclicks', 'impressions', 'organicimpressions', 'totalimpressions',
+            'ctr', 'clickthroughrate', 'position', 'averageposition', 'avgposition', 'rank', 'rankposition',
+            'currentposition', 'organicsessions', 'organictraffic', 'sessions', 'visits', 'date', 'day',
+            'sourceurl', 'source', 'sourcepage', 'referringpageurl', 'referringpage', 'referringdomain',
+            'linkingpageurl', 'linkingpage', 'linkingsite', 'site', 'domain', 'fromurl', 'from',
+            'targeturl', 'target', 'targetpage', 'targetpages', 'destination', 'tourl', 'to', 'linkedpage',
+            'anchor', 'anchortext', 'linktext', 'domainauthority', 'da', 'domainrating', 'dr',
+            'authorityscore', 'as', 'domainascore', 'pageascore', 'dofollow', 'isdofollow', 'nofollow',
+            'linktype', 'rel', 'firstseen', 'lastseen', 'discoveredat', 'links', 'searchvolume', 'volume',
+        ];
         $hasHeader = count(array_intersect($header, $known)) > 0;
         $rows = [];
         $maxRows = 5000;
@@ -2242,7 +2589,7 @@ final class DeliveryRepository extends TenantRepository
             $rows[] = array_map(static fn (string $cell): string => trim($cell), $first);
         }
 
-        while (count($rows) < $maxRows && ($cells = fgetcsv($stream, 0, ',', '"', '')) !== false) {
+        while (count($rows) < $maxRows && ($cells = fgetcsv($stream, 0, $delimiter, '"', '')) !== false) {
             if ($cells === [null] || array_filter($cells, static fn ($c): bool => trim((string) $c) !== '') === []) {
                 continue;
             }
@@ -2260,7 +2607,121 @@ final class DeliveryRepository extends TenantRepository
         }
         fclose($stream);
 
-        return ['headerless' => !$hasHeader, 'rows' => $rows];
+        if ($delimiter === ',' && !$hasHeader) {
+            // Re-merge unquoted thousands commas in pasted headerless lines (e.g. "car wash 1,400 32 $2.50")
+            $rebuilt = [];
+            foreach ($rows as $rowCells) {
+                $rebuilt[] = $this->repairSplitCommaNumbers($rowCells);
+            }
+            $rows = $rebuilt;
+        }
+
+        return [
+            'headerless' => !$hasHeader,
+            'headers' => $hasHeader ? array_values(array_map('trim', $first)) : [],
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * Re-joins adjacent headerless CSV cells accidentally split inside a thousands-grouped number
+     * like ["keyword 1", "400 32 $2.50"] -> ["keyword 1,400 32 $2.50"].
+     *
+     * @param list<string> $cells
+     * @return list<string>
+     */
+    private function repairSplitCommaNumbers(array $cells): array
+    {
+        $count = count($cells);
+        if ($count < 2) {
+            return $cells;
+        }
+        $merged = [];
+        for ($i = 0; $i < $count; $i++) {
+            $cur = $cells[$i];
+            while ($i + 1 < $count
+                && preg_match('/\d$/', $cur) === 1
+                && preg_match('/^\d{3}(?:\s|\$|$)/', $cells[$i + 1]) === 1
+            ) {
+                $cur .= ',' . $cells[$i + 1];
+                $i++;
+            }
+            $merged[] = $cur;
+        }
+        return $merged;
+    }
+
+    /**
+     * @param array<string|int, string> $row
+     * @param list<string> $keys
+     */
+    private function csvValue(array $row, array $keys): ?string
+    {
+        foreach ($keys as $key) {
+            if (array_key_exists($key, $row)) {
+                $value = trim((string) $row[$key]);
+                if ($value !== '') {
+                    return $value;
+                }
+            }
+        }
+        return null;
+    }
+
+    private function csvNumber(string $raw): ?float
+    {
+        $clean = trim($raw);
+        if ($clean === '' || $clean === '-' || $clean === '—' || strtolower($clean) === 'n/a') {
+            return null;
+        }
+        // Reject strings containing multiple space-separated tokens (e.g. "400 32 $2.50")
+        if (preg_match('/\d\s+\$?\d/', $clean) === 1) {
+            return null;
+        }
+        $clean = str_replace([',', ' ', '$', '£', '€', '%'], '', $clean);
+        return is_numeric($clean) ? (float) $clean : null;
+    }
+
+    private function parseCtr(?string $ctrRaw, int $clicks, int $impressions): float
+    {
+        if ($ctrRaw !== null) {
+            $hasPercent = str_contains($ctrRaw, '%');
+            $num = $this->csvNumber($ctrRaw);
+            if ($num !== null) {
+                if ($hasPercent || $num > 1.0) {
+                    return round(max(0.0, min(1.0, $num / 100.0)), 6);
+                }
+                return round(max(0.0, min(1.0, $num)), 6);
+            }
+        }
+        if ($impressions > 0) {
+            return round(max(0.0, min(1.0, $clicks / $impressions)), 6);
+        }
+        return 0.0;
+    }
+
+    private function normalizeBacklinkUrl(string $raw): string
+    {
+        $trimmed = trim($raw);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (preg_match('#^https?://#i', $trimmed) === 1) {
+            return $trimmed;
+        }
+        if (str_contains($trimmed, '.') && !preg_match('/\s/', $trimmed)) {
+            return 'https://' . ltrim($trimmed, '/');
+        }
+        return '';
+    }
+
+    /**
+     * @param list<string> $headers
+     */
+    private function csvNoMatchMessage(array $headers, string $expected): string
+    {
+        $found = $headers !== [] ? implode(', ', array_slice($headers, 0, 12)) : 'none detected (headerless input)';
+        return "0 rows matched the expected format. Columns found: {$found}. Expected formats include: {$expected}.";
     }
 
     private function csvCell(mixed $value): string
@@ -2436,6 +2897,204 @@ final class DeliveryRepository extends TenantRepository
     }
 
     /**
+     * Parses headerless keyword rows cleanly, stripping trailing numeric metrics
+     * (search volume, difficulty 0-100, $CPC) into their own columns.
+     *
+     * @param array<int|string, string> $row
+     * @return array{keyword: string, searchVolume: ?float, difficulty: ?float, cpc: ?float}
+     */
+    private function parseHeaderlessKeywordRow(array $row): array
+    {
+        $cells = array_values($row);
+        $rawFirst = trim((string) ($cells[0] ?? ''));
+        $searchVolume = null;
+        $difficulty = null;
+        $cpc = null;
+
+        if (count($cells) >= 2) {
+            $volumeCandidate = $this->csvNumber((string) ($cells[1] ?? ''));
+            if ($volumeCandidate !== null) {
+                $searchVolume = $volumeCandidate;
+            }
+            if (isset($cells[2])) {
+                $kdCandidate = $this->csvNumber((string) $cells[2]);
+                if ($kdCandidate !== null && $kdCandidate >= 0 && $kdCandidate <= 100) {
+                    $difficulty = $kdCandidate;
+                }
+            }
+            if (isset($cells[3])) {
+                $cpcCandidate = $this->csvNumber((string) $cells[3]);
+                if ($cpcCandidate !== null) {
+                    $cpc = $cpcCandidate;
+                }
+            }
+            $rawFirst = $this->stripTrailingMetricNumbers($rawFirst, $searchVolume, $difficulty, $cpc);
+        } else {
+            // Single pasted line like "car wash parramatta 1200 35 $1.50" or "car wash parramatta 1,200"
+            $rawFirst = $this->stripTrailingMetricNumbers($rawFirst, $searchVolume, $difficulty, $cpc);
+        }
+
+        return [
+            'keyword' => trim($rawFirst),
+            'searchVolume' => $searchVolume,
+            'difficulty' => $difficulty,
+            'cpc' => $cpc,
+        ];
+    }
+
+    private function stripTrailingMetricNumbers(string $text, ?float &$searchVolume, ?float &$difficulty, ?float &$cpc): string
+    {
+        $clean = trim($text);
+        if ($clean === '') {
+            return '';
+        }
+        // Match trailing currency ($1.50), difficulty/volume numbers separated by spaces/tabs
+        $extracted = [];
+        while (preg_match('/^(.*\S)\s+(\$?[\d,]+(?:\.\d+)?%?)$/u', $clean, $m) === 1) {
+            $candidate = trim($m[1]);
+            $token = $m[2];
+            // Keep realistic years inside keywords (e.g. "seo 2026") if it is the only token after words
+            if (preg_match('/^(?:19|20)\d{2}$/', $token) === 1 && $extracted === [] && $searchVolume === null) {
+                break;
+            }
+            // Don't strip if nothing meaningful remains
+            if (strlen($candidate) < 2) {
+                break;
+            }
+            array_unshift($extracted, $token);
+            $clean = $candidate;
+        }
+        // If a pasted line ends with a percentage token (GSC row: "query clicks impressions ctr% position"),
+        // strip those 4 GSC stats cleanly instead of mislabeling clicks as searchVolume.
+        $hasPercent = false;
+        foreach ($extracted as $token) {
+            if (str_ends_with($token, '%')) {
+                $hasPercent = true;
+                break;
+            }
+        }
+        if ($hasPercent) {
+            return $clean;
+        }
+        foreach ($extracted as $token) {
+            if (str_starts_with($token, '$') && $cpc === null) {
+                $cpc = $this->csvNumber($token);
+            } elseif ($searchVolume === null) {
+                $searchVolume = $this->csvNumber($token);
+            } elseif ($difficulty === null) {
+                $num = $this->csvNumber($token);
+                if ($num !== null && $num >= 0 && $num <= 100) {
+                    $difficulty = $num;
+                }
+            } elseif ($cpc === null) {
+                $cpc = $this->csvNumber($token);
+            }
+        }
+        return $clean;
+    }
+
+    private function defaultProjectLocation(string $projectId): string
+    {
+        if ($this->hasColumn('projects', 'primary_country')) {
+            try {
+                $row = $this->fetchOneScoped(
+                    'SELECT primary_country FROM projects WHERE id = :id AND workspace_id = :workspace_id LIMIT 1',
+                    ['id' => $projectId]
+                );
+                $country = trim((string) ($row['primary_country'] ?? ''));
+                if ($country !== '') {
+                    return $country;
+                }
+            } catch (\Throwable) {
+                // Fall back to Australia below
+            }
+        }
+        return 'Australia';
+    }
+
+    private function buildAiEvidenceSection(string $projectId, string $type, string $domain): string
+    {
+        $lines = [];
+        try {
+            $hasIssues = $this->hasColumn('crawled_pages', 'issues_json');
+            $run = $this->fetchOneScoped(
+                "SELECT id, health_score, pages_crawled, issues_critical, issues_high, issues_medium, issues_low, completed_at, created_at
+                 FROM audit_runs
+                 WHERE workspace_id = :workspace_id AND project_id = :project_id AND status = 'completed'
+                 ORDER BY created_at DESC LIMIT 1",
+                ['project_id' => $projectId]
+            );
+            if (is_array($run)) {
+                $score = $run['health_score'] !== null ? ((int) $run['health_score'] . '/100') : 'Not scored';
+                $lines[] = '## Latest Technical Audit Findings (' . $domain . ')';
+                $lines[] = '- Health score: ' . $score . ' (' . (int) ($run['pages_crawled'] ?? 0) . ' page(s) crawled)';
+                $lines[] = sprintf(
+                    '- Issues by severity: %d critical, %d high, %d medium, %d low',
+                    (int) ($run['issues_critical'] ?? 0),
+                    (int) ($run['issues_high'] ?? 0),
+                    (int) ($run['issues_medium'] ?? 0),
+                    (int) ($run['issues_low'] ?? 0)
+                );
+                if ($hasIssues) {
+                    $pages = $this->fetchAllScoped(
+                        'SELECT url, status_code, h1, word_count, issues_json FROM crawled_pages
+                         WHERE workspace_id = :workspace_id AND audit_run_id = :audit_run_id
+                         ORDER BY url ASC LIMIT 25',
+                        ['audit_run_id' => $run['id']]
+                    );
+                    $findings = [];
+                    foreach ($pages as $page) {
+                        $decoded = json_decode((string) ($page['issues_json'] ?? '[]'), true);
+                        if (!is_array($decoded)) {
+                            continue;
+                        }
+                        foreach ($decoded as $issue) {
+                            if (!is_array($issue)) {
+                                continue;
+                            }
+                            $sev = strtoupper((string) ($issue['severity'] ?? 'LOW'));
+                            $msg = trim((string) ($issue['description'] ?? $issue['message'] ?? $issue['checkType'] ?? $issue['code'] ?? ''));
+                            $fix = trim((string) ($issue['recommendation'] ?? ''));
+                            if ($msg === '') {
+                                continue;
+                            }
+                            $rank = ['CRITICAL' => 0, 'HIGH' => 1, 'MEDIUM' => 2, 'LOW' => 3][$sev] ?? 4;
+                            $findings[] = [
+                                'rank' => $rank,
+                                'line' => "- **[$sev]** `" . (string) $page['url'] . "`: {$msg}" . ($fix !== '' ? " — Fix: {$fix}" : ''),
+                            ];
+                        }
+                    }
+                    usort($findings, static fn (array $a, array $b): int => $a['rank'] <=> $b['rank']);
+                    if ($findings !== []) {
+                        $lines[] = '';
+                        $lines[] = '### Priority issues & fixes';
+                        foreach (array_slice($findings, 0, 15) as $item) {
+                            $lines[] = $item['line'];
+                        }
+                    } else {
+                        $lines[] = '- No technical issues were flagged in the latest completed crawl.';
+                    }
+                }
+            } elseif ($type === 'audit_summary') {
+                $lines[] = '## Latest Technical Audit Findings';
+                $lines[] = '- No completed site audit exists yet for ' . $domain . '. Run a live audit from Site Audits first.';
+            }
+        } catch (\Throwable) {
+            if ($type === 'audit_summary') {
+                $lines[] = '## Latest Technical Audit Findings';
+                $lines[] = '- Could not read audit findings for ' . $domain . '.';
+            }
+        }
+
+        if ($lines === []) {
+            $lines[] = '## Analyst context';
+            $lines[] = 'Use tracked keywords, the latest audit, and Search Console imports before sending anything to a client.';
+        }
+        return implode("\n", $lines) . "\n";
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     private function livePageReadings(string $projectId): ?array
@@ -2454,12 +3113,17 @@ final class DeliveryRepository extends TenantRepository
         if ($run === null) {
             return null;
         }
+        $hasIssues = $this->hasColumn('crawled_pages', 'issues_json');
+        $hasSpaCol = $this->hasColumn('crawled_pages', 'is_client_rendered');
+        $selectCols = 'url, status_code, title, h1, word_count, canonical_status'
+            . ($hasIssues ? ', issues_json' : '')
+            . ($hasSpaCol ? ', is_client_rendered' : '');
         try {
             $pages = $this->fetchAllScoped(
-                'SELECT url, status_code, title, h1, word_count, canonical_status
+                "SELECT {$selectCols}
                  FROM crawled_pages
                  WHERE workspace_id = :workspace_id AND audit_run_id = :audit_run_id
-                 ORDER BY url ASC',
+                 ORDER BY url ASC",
                 ['audit_run_id' => $run['id']]
             );
         } catch (\Throwable) {
@@ -2471,14 +3135,29 @@ final class DeliveryRepository extends TenantRepository
             'auditedAt' => (string) ($run['completed_at'] ?? $run['created_at']),
             'healthScore' => $run['health_score'] !== null ? (int) $run['health_score'] : null,
             'pagesCrawled' => (int) $run['pages_crawled'],
-            'pages' => array_map(static fn (array $page): array => [
-                'url' => (string) $page['url'],
-                'statusCode' => (int) $page['status_code'],
-                'title' => $page['title'] !== null ? (string) $page['title'] : null,
-                'h1' => $page['h1'] !== null ? (string) $page['h1'] : null,
-                'wordCount' => (int) $page['word_count'],
-                'canonicalStatus' => (string) $page['canonical_status'],
-            ], $pages),
+            'pages' => array_map(static function (array $page): array {
+                $isSpa = (int) ($page['is_client_rendered'] ?? 0) === 1;
+                if (!$isSpa && !empty($page['issues_json'])) {
+                    $decoded = json_decode((string) $page['issues_json'], true);
+                    if (is_array($decoded)) {
+                        foreach ($decoded as $issue) {
+                            if (is_array($issue) && (($issue['checkType'] ?? $issue['code'] ?? '') === 'client_rendered_content')) {
+                                $isSpa = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                return [
+                    'url' => (string) $page['url'],
+                    'statusCode' => (int) $page['status_code'],
+                    'title' => $page['title'] !== null ? (string) $page['title'] : null,
+                    'h1' => $page['h1'] !== null ? (string) $page['h1'] : null,
+                    'isClientRendered' => $isSpa,
+                    'wordCount' => (int) $page['word_count'],
+                    'canonicalStatus' => (string) $page['canonical_status'],
+                ];
+            }, $pages),
         ];
     }
 }

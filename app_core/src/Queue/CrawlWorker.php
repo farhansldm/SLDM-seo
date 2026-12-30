@@ -88,6 +88,9 @@ final class CrawlWorker
                     return;
                 }
                 $path = (string) (parse_url($norm, PHP_URL_PATH) ?? '/');
+                if (preg_match('/\.(?:md|txt|json|xml|pdf|zip|csv|tsv|svg|png|jpe?g|webp|gif|ico|css|js|mjs|woff2?|ttf|eot|mp4|mp3|wav)$/i', $path) === 1) {
+                    return;
+                }
                 $query = (string) (parse_url($norm, PHP_URL_QUERY) ?? '');
                 $pathWithQuery = $query !== '' ? "{$path}?{$query}" : $path;
 
@@ -165,6 +168,12 @@ final class CrawlWorker
                         );
                         $analyzed['issues'][0]['description'] = 'Fetch failed: ' . (string) ($resp['error'] ?? 'Unknown network error');
                     } else {
+                        $respHeaders = is_array($resp['headers'] ?? null) ? $resp['headers'] : [];
+                        $contentType = strtolower(trim((string) ($respHeaders['content-type'] ?? '')));
+                        if ($contentType !== '' && !str_contains($contentType, 'text/html') && !str_contains($contentType, 'application/xhtml+xml')) {
+                            // Skip non-HTML assets (Markdown, JSON, PDF, images, etc.) so they are not scored as broken HTML pages.
+                            continue;
+                        }
                         $htmlBody = (string) ($resp['body'] ?? '');
                         $analyzed = $this->dom->analyze(
                             (string) $meta['url'],

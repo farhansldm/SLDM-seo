@@ -11,16 +11,43 @@ use PDO;
 
 /**
  * Builds keyword ideas from the website's own crawled or rendered pages.
+ * Uses stopword filtering, weighted phrase scoring, and deterministic intent classification.
  * Search volume and difficulty stay empty because this source does not measure them.
  */
 final class SiteKeywordIdeas
 {
+    /** @var array<string, true> */
+    private const STOP_WORDS = [
+        'the' => true, 'and' => true, 'for' => true, 'with' => true, 'that' => true, 'this' => true,
+        'from' => true, 'your' => true, 'you' => true, 'our' => true, 'are' => true, 'was' => true,
+        'were' => true, 'will' => true, 'can' => true, 'has' => true, 'have' => true, 'had' => true,
+        'not' => true, 'but' => true, 'all' => true, 'any' => true, 'more' => true, 'most' => true,
+        'out' => true, 'about' => true, 'into' => true, 'than' => true, 'then' => true, 'them' => true,
+        'they' => true, 'their' => true, 'what' => true, 'when' => true, 'where' => true, 'which' => true,
+        'who' => true, 'why' => true, 'how' => true, 'here' => true, 'there' => true, 'been' => true,
+        'also' => true, 'just' => true, 'very' => true, 'some' => true, 'such' => true, 'each' => true,
+        'other' => true, 'only' => true, 'over' => true, 'under' => true, 'after' => true, 'before' => true,
+        'through' => true, 'between' => true, 'within' => true, 'without' => true, 'every' => true,
+        'being' => true, 'does' => true, 'did' => true, 'done' => true, 'its' => true, 'get' => true,
+        'got' => true, 'let' => true, 'may' => true, 'must' => true, 'need' => true, 'new' => true,
+        'now' => true, 'off' => true, 'one' => true, 'two' => true, 'own' => true, 'per' => true,
+        'put' => true, 'see' => true, 'use' => true, 'used' => true, 'using' => true, 'way' => true,
+        'click' => true, 'read' => true, 'learn' => true, 'privacy' => true, 'policy' => true,
+        'terms' => true, 'cookie' => true, 'cookies' => true, 'copyright' => true, 'reserved' => true,
+        'rights' => true, 'home' => true, 'menu' => true, 'skip' => true, 'content' => true, 'page' => true,
+        'website' => true, 'site' => true, 'http' => true, 'https' => true, 'www' => true, 'com' => true,
+    ];
+
+    private readonly KdCalculator $kdCalculator;
+
     public function __construct(
         private readonly PDO $pdo,
         private readonly SafeHttpClient $http,
         private readonly DomAnalyzer $dom,
         private readonly BrowserRenderer $renderer,
+        ?KdCalculator $kdCalculator = null,
     ) {
+        $this->kdCalculator = $kdCalculator ?? new KdCalculator();
     }
 
     /**
@@ -44,25 +71,44 @@ final class SiteKeywordIdeas
             ];
         }
 
-        $phrases = $this->phrasesFromCrawl($workspaceId, $projectId);
-        if ($phrases === []) {
-            $phrases = $this->phrasesFromLiveSite((string) $row['domain']);
+        $weighted = $this->weightedPhrasesFromCrawl($workspaceId, $projectId);
+        if ($weighted === []) {
+            $weighted = $this->weightedPhrasesFromLiveSite((string) $row['domain']);
         }
 
-        $seedNorm = strtolower(trim($seed));
+        $seedNorm = strtolower(trim((string) preg_replace('/\s+/u', ' ', $seed)));
+        $seedTokens = $this->significantTokens($seedNorm);
+        $scored = [];
+        if ($seedNorm !== '' && strlen($seedNorm) >= 3) {
+            $scored[$seedNorm] = 1000.0;
+        }
+        foreach ($weighted as $phrase => $weight) {
+            if (strlen($phrase) < 3 || strlen($phrase) > 70) {
+                continue;
+            }
+            $matchesSeed = $seedNorm === ''
+                || str_contains($phrase, $seedNorm)
+                || ($seedTokens !== [] && $this->sharesToken($phrase, $seedTokens));
+            if (!$matchesSeed) {
+                continue;
+            }
+            $wordCount = substr_count($phrase, ' ') + 1;
+            $bonus = 1.0;
+            if ($seedNorm !== '' && str_contains($phrase, $seedNorm)) {
+                $bonus += 6.0;
+            }
+            if ($wordCount >= 2 && $wordCount <= 3) {
+                $bonus += 2.0;
+            } elseif ($wordCount === 4) {
+                $bonus += 0.5;
+            }
+            $scored[$phrase] = max($scored[$phrase] ?? 0.0, 0.0) + ($weight * $bonus);
+        }
+        arsort($scored);
+
         $ideas = [];
-        $seen = [];
-        $candidates = array_merge([$seedNorm], $phrases);
-        foreach ($candidates as $phrase) {
-            $keyword = strtolower(trim(html_entity_decode($phrase, ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-            $keyword = (string) preg_replace('/\s+/u', ' ', $keyword);
-            if ($keyword === '' || isset($seen[$keyword]) || strlen($keyword) < 3 || strlen($keyword) > 80) {
-                continue;
-            }
-            if ($seedNorm !== '' && !str_contains($keyword, $seedNorm) && !str_contains($seedNorm, $keyword) && !$this->sharesToken($keyword, $seedNorm)) {
-                continue;
-            }
-            $seen[$keyword] = true;
+        foreach (array_keys($scored) as $keyword) {
+            $intent = $this->kdCalculator->classifyIntent($keyword, [])['intent'];
             $ideas[] = [
                 'keyword' => $keyword,
                 'locationCode' => $locationCode,
@@ -71,7 +117,7 @@ final class SiteKeywordIdeas
                 'cpc' => null,
                 'competition' => null,
                 'kdScore' => null,
-                'intent' => 'commercial',
+                'intent' => $intent,
                 'monthlyTrends' => [],
                 'topSerp' => [],
                 'sourceProvider' => 'site_crawl',
@@ -92,9 +138,9 @@ final class SiteKeywordIdeas
     }
 
     /**
-     * @return list<string>
+     * @return array<string, float>
      */
-    private function phrasesFromCrawl(string $workspaceId, string $projectId): array
+    private function weightedPhrasesFromCrawl(string $workspaceId, string $projectId): array
     {
         $run = $this->pdo->prepare(
             "SELECT id FROM audit_runs
@@ -107,31 +153,31 @@ final class SiteKeywordIdeas
             return [];
         }
         $pages = $this->pdo->prepare(
-            'SELECT title, h1, meta_description, word_count FROM crawled_pages
+            'SELECT url, title, h1, meta_description, word_count FROM crawled_pages
              WHERE workspace_id = :workspace_id AND audit_run_id = :audit_run_id'
         );
         $pages->execute(['workspace_id' => $workspaceId, 'audit_run_id' => $audit['id']]);
-        $phrases = [];
+        $weights = [];
         foreach ($pages->fetchAll() as $page) {
             if ((int) ($page['word_count'] ?? 0) < 40) {
                 continue;
             }
-            foreach (['title', 'h1', 'meta_description'] as $field) {
-                if (!empty($page[$field])) {
-                    $phrases[] = (string) $page[$field];
-                    foreach ($this->chunks((string) $page[$field]) as $chunk) {
-                        $phrases[] = $chunk;
-                    }
-                }
+            $this->accumulateText($weights, (string) ($page['h1'] ?? ''), 5.0);
+            $this->accumulateText($weights, (string) ($page['title'] ?? ''), 4.0);
+            $this->accumulateText($weights, (string) ($page['meta_description'] ?? ''), 2.0);
+            $path = (string) (parse_url((string) ($page['url'] ?? ''), PHP_URL_PATH) ?? '');
+            $slug = trim(str_replace(['/', '-', '_', '.html', '.php'], ' ', $path));
+            if ($slug !== '') {
+                $this->accumulateText($weights, $slug, 3.0);
             }
         }
-        return $phrases;
+        return $weights;
     }
 
     /**
-     * @return list<string>
+     * @return array<string, float>
      */
-    private function phrasesFromLiveSite(string $domain): array
+    private function weightedPhrasesFromLiveSite(string $domain): array
     {
         $url = 'https://' . preg_replace('#^https?://#i', '', $domain) . '/';
         try {
@@ -152,43 +198,60 @@ final class SiteKeywordIdeas
                 $html = $rendered;
             }
         }
-        $phrases = [];
-        foreach (['title', 'h1', 'metaDescription'] as $field) {
-            if (!empty($analyzed[$field])) {
-                $phrases[] = (string) $analyzed[$field];
-                foreach ($this->chunks((string) $analyzed[$field]) as $chunk) {
-                    $phrases[] = $chunk;
+        $weights = [];
+        $this->accumulateText($weights, (string) ($analyzed['h1'] ?? ''), 5.0);
+        $this->accumulateText($weights, (string) ($analyzed['title'] ?? ''), 4.0);
+        $this->accumulateText($weights, (string) ($analyzed['metaDescription'] ?? ''), 2.0);
+        $this->accumulateText($weights, $this->dom->extractCleanBodyText($html), 0.75);
+        return $weights;
+    }
+
+    /**
+     * @param array<string, float> $weights
+     */
+    private function accumulateText(array &$weights, string $text, float $weight): void
+    {
+        if (trim($text) === '') {
+            return;
+        }
+        // Split around brand/title separators so phrases don't bleed across "|", "–", or ":"
+        $segments = preg_split('/[|\x{2013}\x{2014}:\;\.\!\?]+/u', html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?: [];
+        foreach ($segments as $segment) {
+            $clean = strtolower(trim((string) preg_replace('/[^a-z0-9\s]+/i', ' ', $segment)));
+            $tokens = $this->significantTokens($clean);
+            $count = count($tokens);
+            for ($i = 0; $i < $count; $i++) {
+                for ($len = 2; $len <= 4 && $i + $len <= $count; $len++) {
+                    $phrase = implode(' ', array_slice($tokens, $i, $len));
+                    if (strlen($phrase) >= 5 && strlen($phrase) <= 70) {
+                        $weights[$phrase] = ($weights[$phrase] ?? 0.0) + $weight;
+                    }
                 }
             }
         }
-        $text = $this->dom->extractCleanBodyText($html);
-        foreach ($this->chunks($text) as $chunk) {
-            $phrases[] = $chunk;
-        }
-        return $phrases;
     }
 
     /**
      * @return list<string>
      */
-    private function chunks(string $text): array
+    private function significantTokens(string $text): array
     {
-        $clean = strtolower(trim((string) preg_replace('/[^a-z0-9\s]+/i', ' ', $text)));
-        $words = preg_split('/\s+/', $clean) ?: [];
-        $words = array_values(array_filter($words, static fn (string $word): bool => strlen($word) > 2));
+        $words = preg_split('/\s+/', strtolower(trim($text))) ?: [];
         $out = [];
-        $count = count($words);
-        for ($i = 0; $i < $count; $i++) {
-            for ($len = 2; $len <= 4 && $i + $len <= $count; $len++) {
-                $out[] = implode(' ', array_slice($words, $i, $len));
+        foreach ($words as $word) {
+            if (strlen($word) < 3 || isset(self::STOP_WORDS[$word]) || ctype_digit($word)) {
+                continue;
             }
+            $out[] = $word;
         }
         return $out;
     }
 
-    private function sharesToken(string $keyword, string $seed): bool
+    /**
+     * @param list<string> $seedTokens
+     */
+    private function sharesToken(string $keyword, array $seedTokens): bool
     {
-        $seedTokens = preg_split('/\s+/', $seed) ?: [];
         foreach ($seedTokens as $token) {
             if (strlen($token) > 2 && str_contains($keyword, $token)) {
                 return true;

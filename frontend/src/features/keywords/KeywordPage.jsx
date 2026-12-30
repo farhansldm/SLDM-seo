@@ -263,7 +263,7 @@ export function KeywordPage() {
       render: (/** @type {any} */ row) => (
         <button className="keyword-select-button" onClick={() => { setSelectedKeywordId(row.id); setActiveTab("tracked"); }} type="button">
           <strong>{row.keyword}</strong>
-          <small>{row.location || "Global"} · {row.device || "desktop"}</small>
+          <small>{row.location || websiteLocation(selectedWebsite) || "Australia"} · {row.device || "desktop"}</small>
         </button>
       ),
     },
@@ -677,7 +677,11 @@ export function KeywordPage() {
 
       {activeTab === "bulk" ? (
         <Panel className="keyword-actions" description="Paste keyword lists or real rank measurements (CSV), generate sample history for chart testing, or export the current view." title="Import and export">
-          <Textarea aria-label="Keyword CSV data" label="Import tracked keywords CSV" placeholder="One keyword per line, or CSV with keyword,searchVolume,intent,location" onChange={(/** @type {any} */ event) => setImportCsv(event.target.value)} value={importCsv} />
+          <div className="ui-form-stack">
+            <label className="ui-field-label" htmlFor="kw-csv-file">Upload keywords CSV / TSV (optional)</label>
+            <input accept=".csv,.tsv,.txt,text/csv" id="kw-csv-file" onChange={async (event) => { const file = event.target.files?.[0]; if (file) setImportCsv(await file.text()); }} type="file" />
+          </div>
+          <Textarea aria-label="Keyword CSV data" label="Import tracked keywords CSV" placeholder="One keyword per line, or CSV with keyword,searchVolume,intent,location (or GSC Top queries)" onChange={(/** @type {any} */ event) => setImportCsv(event.target.value)} value={importCsv} />
           <div className="keyword-action-buttons">
             <Button disabled={!websiteId || isLoading || !importCsv.trim()} icon={Upload} onClick={() => run(async () => {
               const result = await importKeywords({ websiteId, csv: importCsv });
@@ -712,7 +716,11 @@ export function KeywordPage() {
             })} variant="secondary">Sample 90-day history</Button>
             <Button disabled={!websiteId || isLoading} icon={Download} onClick={handleExport} variant="secondary">Export CSV</Button>
           </div>
-          <Textarea aria-label="Ranking measurements CSV" label="Import real ranking history CSV (keyword,position,date)" placeholder={"keyword,position,date\ncar wash parramatta,8,2026-12-08"} onChange={(/** @type {any} */ event) => setRankingCsv(event.target.value)} value={rankingCsv} />
+          <div className="ui-form-stack">
+            <label className="ui-field-label" htmlFor="rank-csv-file">Upload rankings CSV / TSV (optional)</label>
+            <input accept=".csv,.tsv,.txt,text/csv" id="rank-csv-file" onChange={async (event) => { const file = event.target.files?.[0]; if (file) setRankingCsv(await file.text()); }} type="file" />
+          </div>
+          <Textarea aria-label="Ranking measurements CSV" label="Import real ranking history CSV (keyword,position,date or GSC Top queries)" placeholder={"Top queries,Clicks,Impressions,CTR,Position\ncar wash parramatta,18,420,4.3%,8.2"} onChange={(/** @type {any} */ event) => setRankingCsv(event.target.value)} value={rankingCsv} />
           <div className="keyword-action-buttons">
             <Button disabled={!websiteId || isLoading || !rankingCsv.trim()} icon={Upload} onClick={() => run(async () => {
               const result = await importKeywordRankings({ websiteId, csv: rankingCsv });

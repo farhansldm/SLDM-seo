@@ -76,7 +76,7 @@ export function AiWorkspacePage() {
   async function load() {
     const [workflowResponse, historyResponse] = await Promise.all([
       fetchAiWorkflows(),
-      clientId ? fetchAiHistory(clientId) : Promise.resolve({ requests: [] }),
+      websiteId || clientId ? fetchAiHistory(clientId, websiteId) : Promise.resolve({ requests: [] }),
     ]);
     setWorkflows(workflowResponse.workflows);
     setHistory(historyResponse.requests);
@@ -119,7 +119,7 @@ export function AiWorkspacePage() {
       try {
         const [workflowResponse, historyResponse] = await Promise.all([
           fetchAiWorkflows(),
-          clientId ? fetchAiHistory(clientId) : Promise.resolve({ requests: [] }),
+          websiteId || clientId ? fetchAiHistory(clientId, websiteId) : Promise.resolve({ requests: [] }),
         ]);
         if (!active) return;
         setWorkflows(workflowResponse.workflows);
@@ -132,7 +132,7 @@ export function AiWorkspacePage() {
       }
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [studioTab, clientId]);
+  }, [studioTab, clientId, websiteId]);
 
   /** @type {any[]} */
   const visibleHistory = useMemo(() => {

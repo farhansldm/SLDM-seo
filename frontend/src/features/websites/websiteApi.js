@@ -26,3 +26,10 @@ export const createCompetitor = (websiteId, input) => apiRequest(`/websites/${we
 export const updateCompetitor = (competitorId, input) => apiRequest(`/competitors/${competitorId}`, { method: "PATCH", body: JSON.stringify(input) });
 /** @param {string} competitorId */
 export const deleteCompetitor = (competitorId) => apiRequest(`/competitors/${competitorId}`, { method: "DELETE" });
+/**
+ * @param {string} projectId
+ * @param {{ propertyUri: string, serviceAccountJson?: string, refreshToken?: string }} input
+ */
+export const connectGsc = (projectId, input) => apiRequest(`/projects/${projectId}/gsc-connect`, { method: "POST", body: JSON.stringify(input) });
+/** @param {string} projectId */
+export const disconnectGsc = (projectId) => apiRequest(`/projects/${projectId}/gsc-connect`, { method: "DELETE" });

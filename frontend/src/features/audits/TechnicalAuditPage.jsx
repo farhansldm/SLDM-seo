@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Download, FileSpreadsheet, FileText, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
@@ -58,6 +58,10 @@ export function TechnicalAuditPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [psiUrl, setPsiUrl] = useState("");
   const [psiReport, setPsiReport] = useState(/** @type {any} */ (null));
+  const [psiError, setPsiError] = useState("");
+  const [psiLoading, setPsiLoading] = useState(false);
+  const activeWebsiteRef = useRef(websiteId);
+  const pollTokenRef = useRef(0);
 
   /** @param {string} next */
   function setSeverity(next) {
@@ -115,32 +119,44 @@ export function TechnicalAuditPage() {
   }
 
   useEffect(() => {
+    activeWebsiteRef.current = websiteId;
+    pollTokenRef.current += 1;
     let active = true;
     const timeout = window.setTimeout(async () => {
       setError(""); setSelected(null); setRuns([]); setJobState(null); setPage(1);
+      setDrawerOpen(false); setPsiReport(null); setPsiError(""); setPsiLoading(false);
+      setPsiUrl(selectedWebsite?.domain ? `https://${String(selectedWebsite.domain).replace(/^https?:\/\//i, "")}/` : "");
       if (!websiteId) return;
       setIsLoading(true); setProgress("Loading audit history");
       try {
         const response = await fetchAuditRuns({ projectId: websiteId });
-        if (!active) return;
+        if (!active || activeWebsiteRef.current !== websiteId) return;
         setRuns(response.runs);
         if (response.runs[0]) {
           const detail = await fetchAuditRun({ crawlRunId: response.runs[0].id, page: 1, limit: 25 });
-          if (active) {
+          if (active && activeWebsiteRef.current === websiteId) {
             setSelected(detail);
             setJobState(detail.job ?? detail.run?.job ?? null);
           }
         }
-      } catch (requestError) { if (active) setError(requestError instanceof Error ? requestError.message : "Failed to load audit runs"); } finally { if (active) { setIsLoading(false); setProgress(""); } }
+      } catch (requestError) { if (active && activeWebsiteRef.current === websiteId) setError(requestError instanceof Error ? requestError.message : "Failed to load audit runs"); } finally { if (active && activeWebsiteRef.current === websiteId) { setIsLoading(false); setProgress(""); } }
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [websiteId]);
+  }, [websiteId, selectedWebsite?.domain]);
 
   /** @param {string} crawlRunId */
   async function waitForRun(crawlRunId) {
+    const startToken = pollTokenRef.current;
+    const startWebsite = websiteId;
     for (let attempt = 0; attempt < 40; attempt += 1) {
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      if (pollTokenRef.current !== startToken || activeWebsiteRef.current !== startWebsite) {
+        return null;
+      }
       const detail = await fetchAuditRun({ crawlRunId, page: 1, limit: 25 });
+      if (pollTokenRef.current !== startToken || activeWebsiteRef.current !== startWebsite) {
+        return null;
+      }
       setSelected(detail);
       const currentJob = detail.job ?? detail.run?.job ?? null;
       setJobState(currentJob);
@@ -258,17 +274,27 @@ export function TechnicalAuditPage() {
       <PageHeader description="Queue SSRF-hardened crawls, inspect rendered pixel widths & schema, and export private audit reports." eyebrow="Technical health" title="Site audits" />
 
       <Panel description="Lab scores from PageSpeed Insights for one URL on the active project." title="PageSpeed check">
-        <form className="ui-form-stack" onSubmit={(event) => {
+        <form className="ui-form-stack" onSubmit={async (event) => {
           event.preventDefault();
-          action(async () => {
-            if (!websiteId) throw new Error("Select a project from the workspace header first");
+          setPsiError("");
+          if (!websiteId) {
+            setPsiError("Select a project from the workspace header first");
+            return;
+          }
+          setPsiLoading(true);
+          try {
             const report = await analyzePageSpeedInsights({ url: psiUrl, strategies: ["mobile"] });
             setPsiReport(report);
             notify("PageSpeed report ready", "success");
-          });
+          } catch (requestError) {
+            setPsiError(requestError instanceof Error ? requestError.message : "PageSpeed check failed");
+          } finally {
+            setPsiLoading(false);
+          }
         }}>
+          {psiError ? <Alert tone="warning" title="PageSpeed check unavailable">{psiError}</Alert> : null}
           <Input label="Page URL" onChange={(/** @type {any} */ e) => setPsiUrl(e.target.value)} placeholder="https://example.com/" required type="url" value={psiUrl} />
-          <Button disabled={isLoading || !websiteId} type="submit">Run PageSpeed</Button>
+          <Button disabled={psiLoading || !websiteId} type="submit">{psiLoading ? "Checking..." : "Run PageSpeed"}</Button>
         </form>
         {psiReport?.strategies?.mobile ? (
           <p>Mobile performance {psiReport.strategies.mobile.lighthouse.performanceScore ?? "—"} · SEO {psiReport.strategies.mobile.lighthouse.seoScore ?? "—"}</p>

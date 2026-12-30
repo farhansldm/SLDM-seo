@@ -34,8 +34,8 @@ return [
     'llm' => [
         'provider' => 'gemini',
         'api_key' => '',
-        'model' => 'gemini-4-hydrogen',
-        'embedding_model' => 'text-embedding-004',
+        'model' => 'gemini-3.6-flash',
+        'embedding_model' => 'gemini-embedding-001',
         'timeout_seconds' => 30,
     ],
 ];

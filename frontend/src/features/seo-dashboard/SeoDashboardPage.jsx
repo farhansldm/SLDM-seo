@@ -44,8 +44,9 @@ function ChartTooltip({ active, payload, label }) {
   );
 }
 
-/** @param {{ value: number }} props */
+/** @param {{ value: number | null | undefined }} props */
 function ChangeCell({ value }) {
+  if (value == null) return <span className="metric-neutral">—</span>;
   if (value > 0) return <span className="metric-positive"><ArrowUpRight size={14} />+{value}</span>;
   if (value < 0) return <span className="metric-negative"><ArrowDownRight size={14} />{value}</span>;
   return <span className="metric-neutral">0</span>;
@@ -62,6 +63,7 @@ export function SeoDashboardPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [importKind, setImportKind] = useState("");
   const [csvText, setCsvText] = useState("");
+  const [importError, setImportError] = useState("");
 
   async function loadDashboard() {
     if (!websiteId) return;
@@ -191,7 +193,7 @@ export function SeoDashboardPage() {
             {dashboard?.audience !== "client" ? (
               <>
                 <Button disabled={!websiteId || isLoading} icon={RefreshCw} onClick={triggerGscSync} variant="secondary">Sync GSC API</Button>
-                <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => { setCsvText(""); setImportKind("metrics"); }} variant="secondary">Import GSC / GA4 CSV</Button>
+                <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => { setCsvText(""); setImportError(""); setImportKind("metrics"); }} variant="secondary">Import GSC / GA4 CSV</Button>
               </>
             ) : null}
             <Button disabled={!websiteId || isLoading} icon={RefreshCw} onClick={loadDashboard} variant="secondary">Refresh</Button>
@@ -225,6 +227,8 @@ export function SeoDashboardPage() {
             <strong>{dashboard.website.domain}</strong>
             <span>{dashboard.client.companyName}</span>
             <StatusIndicator label={performanceDataLabel(dashboard.freshness)} status={dashboard.freshness.mode === "live" ? "success" : "warning"} />
+            <StatusIndicator label={dashboard.gscConnected ? "GSC connected" : "GSC not connected"} status={dashboard.gscConnected ? "success" : "warning"} />
+            {!dashboard.gscConnected && dashboard.audience !== "client" ? <Link className="panel-link" to="/websites">Connect GSC</Link> : null}
             {dashboard.freshness.lastUpdatedAt ? <span>Updated {formatStamp(dashboard.freshness.lastUpdatedAt)}</span> : null}
             <Badge tone={dashboard.audience === "client" ? "info" : "neutral"}>{dashboard.audience === "client" ? "Client-safe view" : "Internal view"}</Badge>
           </section>
@@ -247,7 +251,7 @@ export function SeoDashboardPage() {
               <div className="record-list">
                 <div><span><strong>{dashboard.liveReadings.pagesCrawled} pages</strong><small>Health score {dashboard.liveReadings.healthScore ?? "Not scored"}</small></span></div>
                 {(dashboard.liveReadings.pages ?? []).map((/** @type {any} */ page) => (
-                  <div key={page.url}><span><strong>{page.url}</strong><small>HTTP {page.statusCode} · {page.title ?? "No title"} · H1 {page.h1 ?? "None"} · {page.wordCount} words · canonical {page.canonicalStatus}</small></span></div>
+                  <div key={page.url}><span><strong>{page.url}</strong><small>HTTP {page.statusCode} · {page.title ?? "No title"} · H1 {page.h1 || (page.isClientRendered ? "JS-rendered (SPA)" : "not found")} · {page.wordCount} words · canonical {page.canonicalStatus}</small></span></div>
                 ))}
               </div>
             </Panel>
@@ -413,7 +417,7 @@ export function SeoDashboardPage() {
 
           {activeTab === "backlinks" ? (
             <Panel
-              actions={dashboard?.audience !== "client" ? <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => { setCsvText(""); setImportKind("backlinks"); }} size="sm" variant="secondary">Import backlinks CSV</Button> : null}
+              actions={dashboard?.audience !== "client" ? <Button disabled={!websiteId || isLoading} icon={Upload} onClick={() => { setCsvText(""); setImportError(""); setImportKind("backlinks"); }} size="sm" variant="secondary">Import backlinks CSV</Button> : null}
               description={`${kpis.backlinks} verified backlinks for this website`}
               title="Backlink research"
             >
@@ -435,9 +439,9 @@ export function SeoDashboardPage() {
 
       <Dialog
         description={importKind === "backlinks"
-          ? "Paste backlinks CSV (sourceUrl, targetUrl, domainAuthority, anchorText, rel)."
-          : "Paste exported Search Console or GA4 CSV (date, url, clicks, impressions, ctr, position, organicSessions)."}
-        onClose={() => setImportKind("")}
+          ? "Upload or paste CSV/TSV from Ahrefs, Semrush, Moz, Google Search Console Links, or custom (sourceUrl, targetUrl, anchorText, domainAuthority, dofollow)."
+          : "Upload or paste CSV/TSV from Google Search Console (Pages, Queries, or Dates) or GA4 (date, url, clicks, impressions, ctr, position, organicSessions)."}
+        onClose={() => { setImportKind(""); setImportError(""); }}
         open={Boolean(importKind)}
         title={importKind === "backlinks" ? "Import backlinks CSV" : "Import GSC / GA4 metrics CSV"}
       >
@@ -446,34 +450,57 @@ export function SeoDashboardPage() {
           onSubmit={async (event) => {
             event.preventDefault();
             setError("");
+            setImportError("");
             setIsLoading(true);
             try {
               const res = importKind === "backlinks"
                 ? await importBacklinks({ websiteId, csv: csvText })
                 : await importSeoMetrics({ websiteId, csv: csvText });
-              notify(`Imported ${res.imported} ${importKind === "backlinks" ? "backlink" : "metric"} row${res.imported === 1 ? "" : "s"}`, "success");
+              const extra = importKind === "backlinks" && res.skippedDuplicates
+                ? ` (${res.skippedDuplicates} duplicate${res.skippedDuplicates === 1 ? "" : "s"} skipped)`
+                : res.matchedRankings
+                  ? ` (${res.matchedRankings} keyword ranking${res.matchedRankings === 1 ? "" : "s"} updated)`
+                  : "";
+              notify(`Imported ${res.imported} ${importKind === "backlinks" ? "backlink" : "metric"} row${res.imported === 1 ? "" : "s"}${extra}`, "success");
               setImportKind("");
               setCsvText("");
+              setImportError("");
               await loadDashboard();
             } catch (reqErr) {
-              setError(reqErr instanceof Error ? reqErr.message : "Import failed");
+              setImportError(reqErr instanceof Error ? reqErr.message : "Import failed");
             } finally {
               setIsLoading(false);
             }
           }}
         >
+          {importError ? <Alert tone="error" title="Import failed">{importError}</Alert> : null}
+          <div className="ui-form-stack">
+            <label className="ui-field-label" htmlFor="seo-csv-file">Upload CSV / TSV file (optional)</label>
+            <input
+              accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
+              id="seo-csv-file"
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                if (file) {
+                  setImportError("");
+                  setCsvText(await file.text());
+                }
+              }}
+              type="file"
+            />
+          </div>
           <Textarea
-            label="CSV data"
+            label="CSV / TSV data"
             onChange={(/** @type {any} */ event) => setCsvText(event.target.value)}
             placeholder={importKind === "backlinks"
-              ? "sourceUrl,targetUrl,domainAuthority,anchorText,dofollow\nhttps://directory.example/list,https://site.com/,48,Site Brand,true"
-              : "date,url,clicks,impressions,ctr,position,organicSessions\n2026-12-08,/,145,3200,4.5%,6.2,190"}
+              ? "Referring page URL,Target URL,Anchor,Domain Rating,Nofollow\nhttps://directory.example/list,https://site.com/,Site Brand,48,false"
+              : "Top pages,Clicks,Impressions,CTR,Position\nhttps://site.com/,145,3200,4.5%,6.2"}
             required
             rows={7}
             value={csvText}
           />
           <div className="ui-confirm-actions">
-            <Button onClick={() => setImportKind("")} variant="secondary">Cancel</Button>
+            <Button onClick={() => { setImportKind(""); setImportError(""); }} variant="secondary">Cancel</Button>
             <Button disabled={!csvText.trim() || isLoading} type="submit">{isLoading ? "Importing..." : "Import data"}</Button>
           </div>
         </form>

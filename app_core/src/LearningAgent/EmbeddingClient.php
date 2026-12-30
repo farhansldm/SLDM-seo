@@ -16,7 +16,7 @@ final class EmbeddingClient
     public function __construct(
         private readonly string $provider = 'gemini',
         private readonly string $apiKey = '',
-        private readonly string $model = 'text-embedding-004',
+        private readonly string $model = 'gemini-embedding-001',
         private readonly int $timeoutSeconds = 20,
         ?callable $transport = null,
         private readonly ?Logger $logger = null,

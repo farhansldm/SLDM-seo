@@ -195,14 +195,28 @@ final class DomAnalyzer
         // Hreflang
         $hreflangResult = $this->extractAndValidateHreflang($xpath, $finalUrl);
 
-        // Headings outline
+        // Headings outline: pick the first non-empty H1 (or nested image alt text) so empty logo H1 wrappers don't hide real headings
         $h1Nodes = $xpath->query('//h1');
         $h1Count = $h1Nodes !== false ? $h1Nodes->length : 0;
-        $firstH1 = ($h1Nodes !== false && $h1Nodes->length > 0)
-            ? $this->collapseWhitespace($h1Nodes->item(0)?->textContent ?? '')
-            : null;
-        if ($firstH1 === '') {
-            $firstH1 = null;
+        $firstH1 = null;
+        if ($h1Nodes !== false && $h1Nodes->length > 0) {
+            foreach ($h1Nodes as $h1Node) {
+                $candidate = $this->nodeTextWithSpaces($h1Node);
+                if ($candidate !== '') {
+                    $firstH1 = $candidate;
+                    break;
+                }
+                if ($h1Node instanceof DOMElement) {
+                    $altNodes = $h1Node->getElementsByTagName('img');
+                    foreach ($altNodes as $imgNode) {
+                        $alt = $this->collapseWhitespace($imgNode->getAttribute('alt'));
+                        if ($alt !== '') {
+                            $firstH1 = $alt;
+                            break 2;
+                        }
+                    }
+                }
+            }
         }
         $h2List = $this->extractHeadingTexts($xpath, '//h2', 20);
         $h3List = $this->extractHeadingTexts($xpath, '//h3', 20);
@@ -288,7 +302,7 @@ final class DomAnalyzer
             }
         }
 
-        if ($hierarchySkipped) {
+        if ($hierarchySkipped && !$isClientRendered) {
             $issues[] = $this->issue('heading_hierarchy_gap', 'low', 'Heading hierarchy skips levels (e.g. H3 before H2 or H2 without H1).', 'Maintain sequential H1 -> H2 -> H3 heading structure.');
         }
 
@@ -1004,6 +1018,24 @@ final class DomAnalyzer
         }
         $query = isset($parts['query']) && $parts['query'] !== '' ? '?' . $parts['query'] : '';
         return "{$scheme}://{$host}{$port}{$path}{$query}";
+    }
+
+    private function nodeTextWithSpaces(DOMNode $node): string
+    {
+        $parts = [];
+        foreach ($node->childNodes as $child) {
+            if ($child->nodeType === XML_TEXT_NODE || $child->nodeType === XML_CDATA_SECTION_NODE) {
+                $parts[] = (string) $child->nodeValue;
+            } elseif ($child instanceof DOMElement) {
+                $tag = strtolower($child->tagName);
+                if ($tag === 'br' || in_array($tag, ['div', 'p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'], true)) {
+                    $parts[] = ' ' . $this->nodeTextWithSpaces($child) . ' ';
+                } elseif (!in_array($tag, ['script', 'style', 'noscript', 'svg'], true)) {
+                    $parts[] = $this->nodeTextWithSpaces($child);
+                }
+            }
+        }
+        return $this->collapseWhitespace(implode('', $parts));
     }
 
     private function collapseWhitespace(string $text): string

@@ -232,6 +232,160 @@ final class DeliveryApiTest extends TestCase
         $this->assertSame(422, $this->dispatch('PATCH', '/tasks/' . $assignedId, ['title' => '   '], $leadToken)->status());
     }
 
+    public function testRealWorldCsvImportsAndGscConnection(): void
+    {
+        $token = $this->login();
+
+        // 1. Track a keyword first so GSC Queries CSV updates its real ranking position
+        $this->dispatch('POST', '/websites/' . $this->projectId . '/keywords', ['keyword' => 'car wash parramatta'], $token);
+
+        // 2. Real Google Search Console Pages CSV (Top pages + comma numbers + % CTR)
+        $gscPagesCsv = "Top pages,Clicks,Impressions,CTR,Position\n\"https://rrcw.com.au/\",\"1,234\",\"10,000\",12.34%,4.2\nhttps://rrcw.com.au/ceramic,200,2000,10%,6.8\n";
+        $pagesRes = $this->dispatch('POST', '/websites/' . $this->projectId . '/metrics/import', ['csv' => $gscPagesCsv], $token);
+        $this->assertSame(200, $pagesRes->status(), json_encode($pagesRes->payload()));
+        $this->assertSame(2, $pagesRes->payload()['data']['imported']);
+
+        // 3. Real Google Search Console Queries CSV (Top queries -> gsc_page_query_snapshots + updates tracked keyword rank)
+        $gscQueriesCsv = "Top queries,Clicks,Impressions,CTR,Position\ncar wash parramatta,85,1200,7.08%,3.4\ndetailing sydney,40,600,6.67%,9.1\n";
+        $queriesRes = $this->dispatch('POST', '/websites/' . $this->projectId . '/metrics/import', ['csv' => $gscQueriesCsv], $token);
+        $this->assertSame(200, $queriesRes->status(), json_encode($queriesRes->payload()));
+        $this->assertSame(2, $queriesRes->payload()['data']['imported']);
+        $this->assertSame(1, $queriesRes->payload()['data']['matchedRankings']);
+
+        $kwDash = $this->dispatch('GET', '/websites/' . $this->projectId . '/keywords', [], $token);
+        $this->assertSame(3, $kwDash->payload()['data']['keywords'][0]['movement']['latest']);
+
+        // 4. Ahrefs TSV backlinks export (tab delimiter + Referring page URL + DR + Nofollow)
+        $ahrefsTsv = "Referring page URL\tTarget URL\tAnchor\tDomain Rating\tNofollow\n"
+            . "https://blog.example.com/cars\thttps://rrcw.com.au/\tbest wash\t62\tfalse\n"
+            . "https://forum.example.com/t/1\thttps://rrcw.com.au/\tclick here\t28\ttrue\n";
+        $blRes = $this->dispatch('POST', '/websites/' . $this->projectId . '/backlinks/import', ['csv' => $ahrefsTsv], $token);
+        $this->assertSame(200, $blRes->status(), json_encode($blRes->payload()));
+        $this->assertSame(2, $blRes->payload()['data']['imported']);
+
+        // Re-importing the same backlinks skips duplicates instead of double-counting
+        $blDup = $this->dispatch('POST', '/websites/' . $this->projectId . '/backlinks/import', ['csv' => $ahrefsTsv], $token);
+        $this->assertSame(200, $blDup->status());
+        $this->assertSame(0, $blDup->payload()['data']['imported']);
+        $this->assertSame(2, $blDup->payload()['data']['skippedDuplicates']);
+
+        // 5. GSC Links domain-only CSV (Site -> normalized https://.../)
+        $gscLinksCsv = "Site,Links,Pages\nnews.example.com.au,14,3\n";
+        $gscBlRes = $this->dispatch('POST', '/websites/' . $this->projectId . '/backlinks/import', ['csv' => $gscLinksCsv], $token);
+        $this->assertSame(200, $gscBlRes->status(), json_encode($gscBlRes->payload()));
+        $this->assertSame(1, $gscBlRes->payload()['data']['imported']);
+
+        // 6. Unmatched CSV returns clear 422 instead of silently importing 0
+        $badCsv = "foo,bar\n1,2\n";
+        $badMetrics = $this->dispatch('POST', '/websites/' . $this->projectId . '/metrics/import', ['csv' => $badCsv], $token);
+        $this->assertSame(422, $badMetrics->status());
+        $this->assertStringContainsString('0 rows matched', (string) $badMetrics->payload()['error']['message']);
+
+        // 7. Connect GSC with raw serviceAccountJson string & verify dashboard flags
+        $saJson = json_encode(['client_email' => 'ranklemon@demo.iam.gserviceaccount.com', 'private_key' => '-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----']);
+        $conn = $this->dispatch('POST', '/projects/' . $this->projectId . '/gsc-connect', [
+            'propertyUri' => 'sc-domain:rrcw.com.au',
+            'serviceAccountJson' => $saJson,
+        ], $token);
+        $this->assertSame(200, $conn->status(), json_encode($conn->payload()));
+        $this->assertTrue($conn->payload()['data']['credentialsStored']);
+
+        $dash = $this->dispatch('GET', '/websites/' . $this->projectId . '/seo-dashboard', [], $token);
+        $this->assertSame(200, $dash->status());
+        $this->assertTrue($dash->payload()['data']['gscConnected']);
+        $this->assertSame('sc-domain:rrcw.com.au', $dash->payload()['data']['gscPropertyUri']);
+        $this->assertSame(3, $dash->payload()['data']['kpis']['backlinks']);
+        $this->assertSame(1434, $dash->payload()['data']['kpis']['clicks']);
+        $this->assertSame('Top 3', $dash->payload()['data']['trends']['distribution'][0]['bucket']);
+        $this->assertSame(1, $dash->payload()['data']['trends']['distribution'][0]['count']);
+
+        // 8. Disconnect GSC clears encrypted credentials
+        $disc = $this->dispatch('DELETE', '/projects/' . $this->projectId . '/gsc-connect', [], $token);
+        $this->assertSame(200, $disc->status());
+        $this->assertFalse($disc->payload()['data']['gscConnected']);
+
+        // 9. Headerless keyword import strips trailing numbers into metric columns & defaults location to Australia (not Global)
+        $kwImport = $this->dispatch('POST', '/websites/' . $this->projectId . '/keywords/import', [
+            'csv' => "mobile car detailing sydney 1,400 32 \$2.50\n",
+        ], $token);
+        $this->assertSame(200, $kwImport->status(), json_encode($kwImport->payload()));
+        $this->assertSame(1, $kwImport->payload()['data']['imported']);
+        $importedRow = null;
+        foreach ($kwImport->payload()['data']['keywords'] as $kwItem) {
+            if (str_contains((string) $kwItem['keyword'], 'mobile car detailing sydney')) {
+                $importedRow = $kwItem;
+                break;
+            }
+        }
+        $this->assertNotNull($importedRow);
+        $this->assertSame('mobile car detailing sydney', $importedRow['keyword']);
+        $this->assertSame(1400, $importedRow['searchVolume']);
+        $this->assertSame(32, $importedRow['difficulty']);
+        $this->assertSame(2.5, (float) $importedRow['cpc']);
+        $this->assertSame('Australia', $importedRow['location']);
+
+        // 10. AI audit summary includes real audit findings & livePageReadings marks JS-rendered SPA consistently
+        $now = gmdate('Y-m-d H:i:s');
+        $runId = '55555555-5555-4555-8555-555555555555';
+        $this->pdo->prepare(
+            'INSERT INTO audit_runs (id, workspace_id, project_id, status, pages_crawled, issues_critical, issues_high, issues_medium, issues_low, issues_resolved, health_score, completed_at, created_at)
+             VALUES (?, ?, ?, ?, 1, 1, 0, 1, 0, 0, 62, ?, ?)'
+        )->execute([$runId, $this->workspaceId, $this->projectId, 'completed', $now, $now]);
+        $this->pdo->prepare(
+            'INSERT INTO crawled_pages (id, workspace_id, project_id, audit_run_id, url, status_code, title, h1, word_count, canonical_status, issues_json)
+             VALUES (?, ?, ?, ?, ?, 200, ?, NULL, 0, ?, ?)'
+        )->execute([
+            '44444444-4444-4444-8444-444444444444',
+            $this->workspaceId,
+            $this->projectId,
+            $runId,
+            'https://rrcw.com.au/',
+            'RR Car Wash',
+            'missing',
+            json_encode([
+                ['checkType' => 'missing_canonical', 'severity' => 'medium', 'description' => 'Indexable page lacks a rel="canonical" link.', 'recommendation' => 'Add a self-referencing canonical URL.'],
+                ['checkType' => 'client_rendered_content', 'severity' => 'medium', 'description' => 'Page renders primary content via client-side JavaScript.', 'recommendation' => 'Pre-render critical H1 and copy.'],
+            ]),
+        ]);
+
+        $dashAfterAudit = $this->dispatch('GET', '/websites/' . $this->projectId . '/seo-dashboard', [], $token);
+        $this->assertTrue($dashAfterAudit->payload()['data']['liveReadings']['pages'][0]['isClientRendered']);
+
+        $aiAudit = $this->dispatch('POST', '/ai/generate', [
+            'websiteId' => $this->projectId,
+            'type' => 'audit_summary',
+            'instructions' => 'Summarize urgent fixes.',
+        ], $token);
+        $this->assertSame(201, $aiAudit->status(), json_encode($aiAudit->payload()));
+        $outputText = (string) $aiAudit->payload()['data']['request']['outputText'];
+        $this->assertStringContainsString('62/100', $outputText);
+        $this->assertStringContainsString('rel="canonical"', $outputText);
+
+        // 11. Pasted GSC-style line with trailing clicks/impressions/CTR%/position strips stats cleanly
+        $gscDirtyImport = $this->dispatch('POST', '/websites/' . $this->projectId . '/keywords/import', [
+            'csv' => "any car wash open near me 1 3 33.33% 5\n",
+        ], $token);
+        $this->assertSame(200, $gscDirtyImport->status());
+        $cleanRow = null;
+        foreach ($gscDirtyImport->payload()['data']['keywords'] as $kwItem) {
+            if ($kwItem['keyword'] === 'any car wash open near me') {
+                $cleanRow = $kwItem;
+                break;
+            }
+        }
+        $this->assertNotNull($cleanRow);
+        $this->assertNull($cleanRow['searchVolume']);
+
+        // 12. AI history filters cleanly by websiteId so switching projects does not mix drafts
+        $otherProj = '88888888-8888-4888-8888-888888888888';
+        $this->pdo->prepare('INSERT INTO projects (id, workspace_id, domain, name, industry_tag, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$otherProj, $this->workspaceId, 'other.com.au', 'Other Site', 'general', 'active', $now]);
+        $this->dispatch('POST', '/ai/generate', ['websiteId' => $otherProj, 'type' => 'audit_summary'], $token);
+        $histA = $this->dispatch('GET', '/ai/history?websiteId=' . $this->projectId, [], $token);
+        $this->assertSame(1, count($histA->payload()['data']['requests']));
+        $this->assertStringContainsString('rrcw.com.au', (string) $histA->payload()['data']['requests'][0]['outputText']);
+    }
+
     private function login(): string
     {
         $res = $this->dispatch('POST', '/auth/login', [
@@ -282,8 +436,8 @@ final class DeliveryApiTest extends TestCase
         $this->pdo->exec('CREATE TABLE notifications (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, message TEXT NOT NULL, is_read INTEGER NOT NULL, created_at TEXT NOT NULL)');
         $this->pdo->exec('CREATE TABLE client_reports (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NULL, title TEXT NOT NULL, status TEXT NOT NULL, period_start TEXT NOT NULL, period_end TEXT NOT NULL, summary TEXT NOT NULL, report_data_json TEXT NOT NULL, pdf_blob BLOB NULL, approved_at TEXT NULL, created_by TEXT NULL, created_at TEXT NOT NULL)');
         $this->pdo->exec('CREATE TABLE ai_research_drafts (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NULL, request_type TEXT NOT NULL, instructions TEXT NOT NULL, output_text TEXT NOT NULL, status TEXT NOT NULL, review_status TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, duration_ms INTEGER NOT NULL, created_at TEXT NOT NULL)');
-        $this->pdo->exec('CREATE TABLE crawled_pages (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, url TEXT NOT NULL, title TEXT NULL, h1 TEXT NULL)');
-        $this->pdo->exec('CREATE TABLE audit_runs (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, issues_critical INTEGER NOT NULL DEFAULT 0, issues_resolved INTEGER NOT NULL DEFAULT 0, health_score INTEGER NULL, created_at TEXT NOT NULL)');
+        $this->pdo->exec('CREATE TABLE crawled_pages (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, audit_run_id TEXT NULL, url TEXT NOT NULL, status_code INTEGER NOT NULL DEFAULT 200, title TEXT NULL, h1 TEXT NULL, word_count INTEGER NOT NULL DEFAULT 0, canonical_status TEXT NOT NULL DEFAULT "ok", issues_json TEXT NULL)');
+        $this->pdo->exec('CREATE TABLE audit_runs (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT "completed", pages_crawled INTEGER NOT NULL DEFAULT 0, issues_critical INTEGER NOT NULL DEFAULT 0, issues_high INTEGER NOT NULL DEFAULT 0, issues_medium INTEGER NOT NULL DEFAULT 0, issues_low INTEGER NOT NULL DEFAULT 0, issues_resolved INTEGER NOT NULL DEFAULT 0, health_score INTEGER NULL, completed_at TEXT NULL, created_at TEXT NOT NULL)');
         $this->pdo->exec('CREATE TABLE gsc_page_query_snapshots (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, snapshot_date TEXT NOT NULL, page_url TEXT NOT NULL, page_url_hash TEXT NOT NULL, query_text TEXT NOT NULL, query_hash TEXT NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, ctr REAL NOT NULL DEFAULT 0, avg_position REAL NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT "gsc_api", synced_at TEXT NOT NULL)');
     }
 }

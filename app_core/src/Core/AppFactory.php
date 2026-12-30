@@ -101,7 +101,7 @@ final class AppFactory
         $embeddings = new EmbeddingClient(
             (string) ($llmCfg['provider'] ?? 'gemini'),
             (string) ($llmCfg['api_key'] ?? ''),
-            (string) ($llmCfg['embedding_model'] ?? 'text-embedding-004'),
+            (string) ($llmCfg['embedding_model'] ?? 'gemini-embedding-001'),
             (int) ($llmCfg['timeout_seconds'] ?? 20),
             is_callable($agentTransports['embedding'] ?? null) ? $agentTransports['embedding'] : null,
             $logger
@@ -114,7 +114,7 @@ final class AppFactory
             $critic,
             (string) ($llmCfg['provider'] ?? 'gemini'),
             (string) ($llmCfg['api_key'] ?? ''),
-            (string) ($llmCfg['model'] ?? 'gemini-4-hydrogen'),
+            (string) ($llmCfg['model'] ?? 'gemini-3.6-flash'),
             (int) ($llmCfg['timeout_seconds'] ?? 30),
             is_callable($agentTransports['llm'] ?? null) ? $agentTransports['llm'] : null,
             $logger
@@ -239,6 +239,7 @@ final class AppFactory
         $router->post('/projects/{projectId}/share-token', [$delivery, 'rotateShareToken'], $leadOrAdmin);
         $router->delete('/projects/{projectId}/share-token', [$delivery, 'revokeShareToken'], $leadOrAdmin);
         $router->post('/projects/{projectId}/gsc-connect', [$delivery, 'connectGsc'], $leadOrAdmin);
+        $router->delete('/projects/{projectId}/gsc-connect', [$delivery, 'disconnectGsc'], $leadOrAdmin);
 
         return $router;
     }

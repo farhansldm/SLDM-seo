@@ -18,7 +18,7 @@ final class ProjectRepository extends TenantRepository
             'SELECT id, workspace_id, client_id, domain, name, industry_tag, cms, business_category,
                     primary_country, preferred_locale, target_location_code, target_language_code,
                     target_locations_json, target_search_engines_json, status, seo_score,
-                    last_audit_at, gsc_property_uri, share_token, created_at
+                    last_audit_at, gsc_property_uri, gsc_oauth_tokens_enc, share_token, created_at
              FROM projects
              WHERE workspace_id = :workspace_id
              ORDER BY created_at DESC, name ASC'
@@ -40,7 +40,7 @@ final class ProjectRepository extends TenantRepository
             'SELECT id, workspace_id, client_id, domain, name, industry_tag, cms, business_category,
                     primary_country, preferred_locale, target_location_code, target_language_code,
                     target_locations_json, target_search_engines_json, status, seo_score,
-                    last_audit_at, gsc_property_uri, share_token, created_at
+                    last_audit_at, gsc_property_uri, gsc_oauth_tokens_enc, share_token, created_at
              FROM projects
              WHERE id = :id AND workspace_id = :workspace_id
              LIMIT 1',
@@ -210,6 +210,8 @@ final class ProjectRepository extends TenantRepository
             'seoScore' => $row['seo_score'] !== null ? (int) $row['seo_score'] : null,
             'lastAuditAt' => $row['last_audit_at'] !== null ? (string) $row['last_audit_at'] : null,
             'gscPropertyUri' => $row['gsc_property_uri'] !== null ? (string) $row['gsc_property_uri'] : null,
+            'gscConnected' => trim((string) ($row['gsc_property_uri'] ?? '')) !== ''
+                && trim((string) ($row['gsc_oauth_tokens_enc'] ?? '')) !== '',
             'shareToken' => $row['share_token'] !== null ? (string) $row['share_token'] : null,
             'createdAt' => (string) $row['created_at'],
         ];

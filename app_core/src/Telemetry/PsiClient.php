@@ -23,8 +23,11 @@ final class PsiClient
         $this->transport = $transport;
     }
 
+    private const PSI_CACHE_TTL_SECONDS = 21600; // 6 hours
+
     /**
      * Queries Google PageSpeed Insights v5 for a URL across requested strategies ('mobile', 'desktop').
+     * Caches successful results on disk (outside public_html) for 6 hours to conserve daily API quota.
      *
      * @param list<string> $strategies
      * @return array<string, mixed>
@@ -50,7 +53,16 @@ final class PsiClient
 
         $results = [];
         foreach (array_values(array_unique($cleanStrategies)) as $strategy) {
-            $results[$strategy] = $this->runStrategy($targetUrl, $strategy);
+            $cached = $this->transport === null ? $this->readCache($targetUrl, $strategy) : null;
+            if ($cached !== null) {
+                $results[$strategy] = $cached;
+                continue;
+            }
+            $fresh = $this->runStrategy($targetUrl, $strategy);
+            if ($this->transport === null) {
+                $this->writeCache($targetUrl, $strategy, $fresh);
+            }
+            $results[$strategy] = $fresh;
         }
 
         return [
@@ -185,5 +197,50 @@ final class PsiClient
             throw new HttpException(502, 'psi_api_error', $msg);
         }
         return $decoded;
+    }
+
+    private function cachePath(string $targetUrl, string $strategy): ?string
+    {
+        $base = defined('SLDM_LOGS_PATH') ? dirname((string) SLDM_LOGS_PATH) . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'psi' : '';
+        if ($base === '') {
+            return null;
+        }
+        if (!is_dir($base)) {
+            @mkdir($base, 0750, true);
+        }
+        if (!is_dir($base) || !is_writable($base)) {
+            return null;
+        }
+        return $base . DIRECTORY_SEPARATOR . hash('sha256', strtolower($targetUrl) . '|' . $strategy) . '.json';
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function readCache(string $targetUrl, string $strategy): ?array
+    {
+        $path = $this->cachePath($targetUrl, $strategy);
+        if ($path === null || !is_file($path)) {
+            return null;
+        }
+        if ((time() - (int) filemtime($path)) > self::PSI_CACHE_TTL_SECONDS) {
+            @unlink($path);
+            return null;
+        }
+        $raw = @file_get_contents($path);
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function writeCache(string $targetUrl, string $strategy, array $data): void
+    {
+        $path = $this->cachePath($targetUrl, $strategy);
+        if ($path === null) {
+            return;
+        }
+        @file_put_contents($path, (string) json_encode($data, JSON_UNESCAPED_SLASHES), LOCK_EX);
     }
 }
