@@ -509,15 +509,23 @@ final class DomAnalyzer
     }
 
     /**
-     * Deterministic health score (0–100) using SEVERITY_WEIGHTS, 100% on 1st occurrence per checkType,
-     * 25% on occurrences 2..8, ignoring resolved/pass/info issues.
+     * Deterministic page-normalized SEO health score (0–100).
+     * Uses smooth exponential decay normalized by crawled page count so normal multi-page
+     * WordPress/marketing sites do not falsely collapse to 0/100 from repeated minor notices,
+     * while critical issues and broken single-page sites are still penalized heavily.
      *
      * @param list<array<string, mixed>> $issues
      */
-    public function scoreFromIssues(array $issues): int
+    public function scoreFromIssues(array $issues, int $pagesCrawled = 1): int
     {
-        $penalty = 0.0;
-        $countsByType = [];
+        $weights = [
+            'critical' => 8.0,
+            'high' => 3.0,
+            'medium' => 1.2,
+            'low' => 0.35,
+            'info' => 0.0,
+        ];
+        $weighted = 0.0;
 
         foreach ($issues as $issue) {
             $status = (string) ($issue['status'] ?? 'open');
@@ -525,19 +533,16 @@ final class DomAnalyzer
             if ($status === 'resolved' || $status === 'pass' || $severity === 'info') {
                 continue;
             }
-            $type = (string) ($issue['checkType'] ?? 'other');
-            $count = $countsByType[$type] ?? 0;
-            $base = self::SEVERITY_WEIGHTS[$severity] ?? 0.0;
-
-            if ($count === 0) {
-                $penalty += $base;
-            } elseif ($count < 8) {
-                $penalty += $base * 0.25;
-            }
-            $countsByType[$type] = $count + 1;
+            $weighted += $weights[$severity] ?? 0.35;
         }
 
-        return (int) max(0, min(100, round(100.0 - $penalty)));
+        if ($weighted <= 0.0) {
+            return 100;
+        }
+
+        $pages = max(1, $pagesCrawled);
+        $denominator = 18.0 + ($pages * 4.5);
+        return (int) max(1, min(100, round(100.0 * exp(-$weighted / $denominator))));
     }
 
     /**

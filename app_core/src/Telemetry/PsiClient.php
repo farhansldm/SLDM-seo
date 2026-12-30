@@ -174,6 +174,14 @@ final class PsiClient
         }
         if ($status >= 400) {
             $msg = (string) ($decoded['error']['message'] ?? "PSI HTTP {$status}");
+            $errStatus = strtoupper((string) ($decoded['error']['status'] ?? ''));
+            if ($status === 429 || $errStatus === 'RESOURCE_EXHAUSTED' || stripos($msg, 'quota') !== false) {
+                throw new HttpException(
+                    429,
+                    'psi_quota_exceeded',
+                    'Google PageSpeed Insights daily quota reached. Add your own google_psi_key in app_core/config/env.php (25,000 free requests/day) or try again later.'
+                );
+            }
             throw new HttpException(502, 'psi_api_error', $msg);
         }
         return $decoded;

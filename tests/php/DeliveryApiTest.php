@@ -196,12 +196,18 @@ final class DeliveryApiTest extends TestCase
         $this->assertSame($c1->payload()['data']['competitor']['id'], $c2->payload()['data']['competitor']['id']);
         $this->assertSame('high', $c2->payload()['data']['competitor']['priority']);
 
-        // 5. Task RBAC & empty-title guard
+        // 5. Task RBAC, distinct Owner vs Assignee & empty-title guard
         $assignedTask = $this->dispatch('POST', '/tasks', [
             'title' => 'Fix canonical',
             'websiteId' => $secondProjectId,
+            'ownerId' => $this->userId,
             'assignedTo' => $analystId,
         ], $leadToken);
+        $this->assertSame($this->userId, $assignedTask->payload()['data']['task']['ownerId']);
+        $this->assertSame($analystId, $assignedTask->payload()['data']['task']['assignedTo']);
+        $this->assertSame('Lead User', $assignedTask->payload()['data']['task']['owner']['fullName']);
+        $this->assertSame('Analyst User', $assignedTask->payload()['data']['task']['assignee']['fullName']);
+
         $otherTask = $this->dispatch('POST', '/tasks', [
             'title' => 'Lead only task',
             'websiteId' => $secondProjectId,
@@ -210,8 +216,18 @@ final class DeliveryApiTest extends TestCase
         $assignedId = $assignedTask->payload()['data']['task']['id'];
         $otherId = $otherTask->payload()['data']['task']['id'];
 
+        // Updating Owner must leave Assignee untouched, and vice versa
+        $ownerUpdated = $this->dispatch('PATCH', '/tasks/' . $assignedId, ['ownerId' => $analystId], $leadToken);
+        $this->assertSame(200, $ownerUpdated->status());
+        $this->assertSame($analystId, $ownerUpdated->payload()['data']['task']['ownerId']);
+        $this->assertSame($analystId, $ownerUpdated->payload()['data']['task']['assignedTo']);
+        $ownerRestored = $this->dispatch('PATCH', '/tasks/' . $assignedId, ['ownerId' => $this->userId], $leadToken);
+        $this->assertSame($this->userId, $ownerRestored->payload()['data']['task']['ownerId']);
+        $this->assertSame($analystId, $ownerRestored->payload()['data']['task']['assignedTo']);
+
         $this->assertSame(200, $this->dispatch('PATCH', '/tasks/' . $assignedId, ['status' => 'in_progress'], $analystToken)->status());
         $this->assertSame(403, $this->dispatch('PATCH', '/tasks/' . $assignedId, ['title' => 'Hijacked'], $analystToken)->status());
+        $this->assertSame(403, $this->dispatch('PATCH', '/tasks/' . $assignedId, ['ownerId' => $analystId], $analystToken)->status());
         $this->assertSame(403, $this->dispatch('PATCH', '/tasks/' . $otherId, ['status' => 'done'], $analystToken)->status());
         $this->assertSame(422, $this->dispatch('PATCH', '/tasks/' . $assignedId, ['title' => '   '], $leadToken)->status());
     }
@@ -259,7 +275,7 @@ final class DeliveryApiTest extends TestCase
         $this->pdo->exec('CREATE TABLE competitors (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, name TEXT NOT NULL, domain TEXT NOT NULL, priority TEXT NOT NULL, created_at TEXT NOT NULL)');
         $this->pdo->exec('CREATE TABLE competitor_keywords (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, competitor_id TEXT NOT NULL, keyword TEXT NOT NULL, rank_position INTEGER NULL, recorded_at TEXT NOT NULL)');
         $this->pdo->exec('CREATE TABLE backlinks (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, source_url TEXT NOT NULL, target_url TEXT NOT NULL, anchor_text TEXT NOT NULL, domain_authority INTEGER NULL, is_dofollow INTEGER NOT NULL, discovered_at TEXT NOT NULL)');
-        $this->pdo->exec('CREATE TABLE tasks (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NULL, title TEXT NOT NULL, description TEXT NULL, status TEXT NOT NULL, priority TEXT NOT NULL, category TEXT NOT NULL, assigned_to TEXT NULL, deadline TEXT NULL, created_by TEXT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+        $this->pdo->exec('CREATE TABLE tasks (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NULL, title TEXT NOT NULL, description TEXT NULL, status TEXT NOT NULL, priority TEXT NOT NULL, category TEXT NOT NULL, owner_id TEXT NULL, assigned_to TEXT NULL, deadline TEXT NULL, created_by TEXT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
         $this->pdo->exec('CREATE TABLE task_comments (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, task_id TEXT NOT NULL, author_id TEXT NULL, comment TEXT NOT NULL, created_at TEXT NOT NULL)');
         $this->pdo->exec('CREATE TABLE task_attachments (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, task_id TEXT NOT NULL, file_url TEXT NOT NULL, created_at TEXT NOT NULL)');
         $this->pdo->exec('CREATE TABLE alerts (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NULL, task_id TEXT NULL, title TEXT NOT NULL, severity TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, resolved_at TEXT NULL)');

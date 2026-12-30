@@ -174,7 +174,7 @@ export function TechnicalAuditPage() {
       setProgress("0% · Queued for worker");
       const completed = await waitForRun(response.crawlRun.id);
       if (completed) { setSelected(completed); notify("Technical audit completed", "success"); }
-      else notify("Audit remains queued for the cPanel cron worker", "info");
+      else notify("Audit is still queued — verify the every-minute cPanel cron (* * * * *) and click Refresh history.", "info");
     } else { setSelected(response); notify("Technical audit completed", "success"); }
     await Promise.all([loadRuns(false), refreshWebsites(), refreshClients()]);
   }
@@ -281,9 +281,9 @@ export function TechnicalAuditPage() {
         {activeRun?.id ? (
           <>
             <Button icon={Activity} onClick={() => setDrawerOpen(true)} size="sm" variant="secondary">Progress drawer</Button>
-            <Button disabled={isLoading} icon={FileSpreadsheet} onClick={() => action(() => handleExport("csv"))} size="sm" variant="secondary">Export CSV</Button>
-            <Button disabled={isLoading} icon={FileText} onClick={() => action(() => handleExport("html"))} size="sm" variant="secondary">HTML Report</Button>
-            <Button disabled={isLoading} icon={Download} onClick={() => action(() => handleExport("pdf"))} size="sm" variant="secondary">PDF Report</Button>
+            <Button disabled={isLoading || activeRun.status !== "completed"} icon={FileSpreadsheet} onClick={() => action(() => handleExport("csv"))} size="sm" title={activeRun.status !== "completed" ? "Available once audit completes" : undefined} variant="secondary">Export CSV</Button>
+            <Button disabled={isLoading || activeRun.status !== "completed"} icon={FileText} onClick={() => action(() => handleExport("html"))} size="sm" title={activeRun.status !== "completed" ? "Available once audit completes" : undefined} variant="secondary">HTML Report</Button>
+            <Button disabled={isLoading || activeRun.status !== "completed"} icon={Download} onClick={() => action(() => handleExport("pdf"))} size="sm" title={activeRun.status !== "completed" ? "Available once audit completes" : undefined}>PDF Report</Button>
           </>
         ) : null}
         <Button disabled={isLoading || !websiteId} icon={Play} onClick={() => action(runAudit)}>{progress || "Run live audit"}</Button>
@@ -291,7 +291,7 @@ export function TechnicalAuditPage() {
 
       {jobState && (jobState.status === "pending" || jobState.status === "processing") ? (
         <Alert tone="info" title={`Job ${jobState.status} (${jobState.progressPct}%)`}>
-          {jobState.progressMessage || "Waiting for cPanel queue worker."}
+          {jobState.progressMessage || "Waiting for cPanel queue worker."} {jobState.status === "pending" ? "Exports (CSV, HTML, PDF) unlock automatically once the audit finishes." : ""}
         </Alert>
       ) : null}
 

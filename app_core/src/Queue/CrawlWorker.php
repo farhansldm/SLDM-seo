@@ -319,7 +319,7 @@ final class CrawlWorker
                 }
             }
 
-            $healthScore = $this->dom->scoreFromIssues($allIssues);
+            $healthScore = $this->dom->scoreFromIssues($allIssues, count($analyzedPages));
             $elapsedMs = (int) round((microtime(true) - $startMicro) * 1000);
             $diagnostics = [
                 'robotsTxtFound' => (bool) ($robots['found'] ?? false),

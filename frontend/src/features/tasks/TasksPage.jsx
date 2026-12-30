@@ -25,7 +25,7 @@ import {
   updateTask,
 } from "./taskApi.js";
 
-const emptyTask = { assignedTo: "", title: "", category: "technical_seo", priority: "medium", status: "todo", deadline: "" };
+const emptyTask = { ownerId: "", assignedTo: "", title: "", category: "technical_seo", priority: "medium", status: "todo", deadline: "" };
 const statuses = ["todo", "in_progress", "blocked", "done", "cancelled"];
 const boardColumns = ["todo", "in_progress", "blocked", "done"];
 
@@ -71,6 +71,7 @@ export function TasksPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [comment, setComment] = useState("");
   const [fileUrl, setFileUrl] = useState("");
+  const [ownerId, setOwnerId] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
   const [team, setTeam] = useState(/** @type {any[]} */ ([]));
   const [workload, setWorkload] = useState(/** @type {any} */ (null));
@@ -106,6 +107,7 @@ export function TasksPage() {
   async function openTask(id) {
     const response = await fetchTask(id);
     setSelected(response.task);
+    setOwnerId(response.task.ownerId ?? "");
     setAssigneeId(response.task.assignedTo ?? "");
   }
 
@@ -142,6 +144,7 @@ export function TasksPage() {
       .then((detail) => {
         if (active) {
           setSelected(detail.task);
+          setOwnerId(detail.task.ownerId ?? "");
           setAssigneeId(detail.task.assignedTo ?? "");
         }
       })
@@ -190,6 +193,7 @@ export function TasksPage() {
           ...form,
           clientId,
           websiteId: websiteId || null,
+          ownerId: form.ownerId || user?.id || null,
           assignedTo: form.assignedTo || null,
           deadline: toIsoDeadline(form.deadline),
         });
@@ -214,10 +218,21 @@ export function TasksPage() {
     });
   }
 
+  async function changeOwner() {
+    await run(async () => {
+      const response = await updateTask(selected.id, { ownerId: ownerId || null });
+      setSelected(response.task);
+      setOwnerId(response.task.ownerId ?? "");
+      notify(ownerId ? "Task owner updated" : "Task owner cleared", "success");
+      await loadTasks(view === "mine" ? "mine" : "list");
+    });
+  }
+
   async function changeAssignee() {
     await run(async () => {
       const response = await updateTask(selected.id, { assignedTo: assigneeId || null });
       setSelected(response.task);
+      setAssigneeId(response.task.assignedTo ?? "");
       notify(assigneeId ? "Task reassigned" : "Task unassigned", "success");
       await loadTasks(view === "mine" ? "mine" : "list");
     });
@@ -377,7 +392,12 @@ export function TasksPage() {
               {visibleTasks.map((task) => (
                 <button className="task-list-row" key={task.id} onClick={() => run(() => openTask(task.id))} type="button">
                   <Badge tone={priorityTone(task.priority)}>{priorityLabel(task.priority)}</Badge>
-                  <span><strong>{task.title}</strong><small>{task.client?.companyName ?? "Client"}{task.website?.domain ? ` · ${task.website.domain}` : ""}</small></span>
+                  <span>
+                    <strong>{task.title}</strong>
+                    <small>
+                      {task.client?.companyName ?? "Client"}{task.website?.domain ? ` · ${task.website.domain}` : ""} · Owner: {task.owner?.fullName ?? task.owner?.email ?? "Unset"} · Assignee: {task.assignee?.fullName ?? task.assignee?.email ?? "Unassigned"}
+                    </small>
+                  </span>
                   <Badge tone={statusTone(task.status)}>{taskStatusLabel(task.status)}</Badge>
                   <span>{dueDateLabel(task.deadline)}</span>
                 </button>
@@ -394,6 +414,8 @@ export function TasksPage() {
               <Badge tone={priorityTone(selected.priority)}>{priorityLabel(selected.priority)}</Badge>
               <StatusIndicator label={taskStatusLabel(selected.status)} status={statusTone(selected.status)} />
               <span>{formatDate(selected.deadline)}</span>
+              <span>Owner: <strong>{selected.owner?.fullName ?? selected.owner?.email ?? "Unset"}</strong></span>
+              <span>Assignee: <strong>{selected.assignee?.fullName ?? selected.assignee?.email ?? "Unassigned"}</strong></span>
             </div>
 
             <Select label="Status" onChange={(/** @type {any} */ event) => changeStatus(event.target.value)} value={selected.status}>
@@ -401,14 +423,23 @@ export function TasksPage() {
             </Select>
 
             {canManage ? (
-              <div className="task-assignee-row">
-                <Select label="Assignee" onChange={(/** @type {any} */ event) => setAssigneeId(event.target.value)} value={assigneeId}>
-                  <option value="">Unassigned</option>
-                  {assignableTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}
-                </Select>
-                {!assignableTeam.length ? <p className="field-hint">Nobody is assigned to this project yet. <Link to="/projects">Manage team</Link> on the Projects &amp; Team page, then assign the task.</p> : null}
-                <Button disabled={isLoading || assigneeId === (selected.assignedTo ?? "")} onClick={changeAssignee} size="sm" variant="secondary">Save assignee</Button>
-              </div>
+              <>
+                <div className="task-assignee-row">
+                  <Select label="Owner (accountable lead)" onChange={(/** @type {any} */ event) => setOwnerId(event.target.value)} value={ownerId}>
+                    <option value="">No owner</option>
+                    {assignableTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}
+                  </Select>
+                  <Button disabled={isLoading || ownerId === (selected.ownerId ?? "")} onClick={changeOwner} size="sm" variant="secondary">Save owner</Button>
+                </div>
+                <div className="task-assignee-row">
+                  <Select label="Assignee (person doing the work)" onChange={(/** @type {any} */ event) => setAssigneeId(event.target.value)} value={assigneeId}>
+                    <option value="">Unassigned</option>
+                    {assignableTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}
+                  </Select>
+                  {!assignableTeam.length ? <p className="field-hint">Nobody is assigned to this project yet. <Link to="/projects">Manage team</Link> on the Projects &amp; Team page, then assign the task.</p> : null}
+                  <Button disabled={isLoading || assigneeId === (selected.assignedTo ?? "")} onClick={changeAssignee} size="sm" variant="secondary">Save assignee</Button>
+                </div>
+              </>
             ) : null}
 
             <section>
@@ -464,10 +495,16 @@ export function TasksPage() {
               <option value="other">Other</option>
             </Select>
           </div>
-          <Select label="Assignee" onChange={(/** @type {any} */ event) => setForm({ ...form, assignedTo: event.target.value })} value={form.assignedTo}>
-            <option value="">Unassigned</option>
-            {assignableTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}
-          </Select>
+          <div className="ui-form-grid">
+            <Select label="Owner (accountable lead)" onChange={(/** @type {any} */ event) => setForm({ ...form, ownerId: event.target.value })} value={form.ownerId || user?.id || ""}>
+              <option value="">No owner</option>
+              {assignableTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}
+            </Select>
+            <Select label="Assignee (doing the work)" onChange={(/** @type {any} */ event) => setForm({ ...form, assignedTo: event.target.value })} value={form.assignedTo}>
+              <option value="">Unassigned</option>
+              {assignableTeam.map((member) => <option key={member.id} value={member.id}>{member.fullName ?? member.email} · {member.role}</option>)}
+            </Select>
+          </div>
           {!assignableTeam.length ? <p className="field-hint">Nobody is assigned to this project yet. <Link to="/projects">Manage team</Link> on the Projects &amp; Team page first.</p> : null}
           <Input label="Deadline" onChange={(/** @type {any} */ event) => setForm({ ...form, deadline: event.target.value })} type="datetime-local" value={form.deadline} />
           <div className="ui-confirm-actions">

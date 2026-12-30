@@ -886,34 +886,70 @@ final class DeliveryRepository extends TenantRepository
         if ($assignee !== null) {
             $this->requireMember($assignee);
         }
+        $hasOwnerCol = $this->hasColumn('tasks', 'owner_id');
+        $owner = array_key_exists('ownerId', $input) ? $this->nullableId($input['ownerId']) : $this->userId();
+        if ($owner !== null) {
+            $this->requireMember($owner);
+        }
         $id = Uuid::v4();
         $now = gmdate('Y-m-d H:i:s');
-        $stmt = $this->pdo->prepare(
-            'INSERT INTO tasks (
-                id, workspace_id, project_id, title, description, status, priority, category,
-                assigned_to, deadline, created_by, created_at, updated_at
-             ) VALUES (
-                :id, :workspace_id, :project_id, :title, :description, :status, :priority, :category,
-                :assigned_to, :deadline, :created_by, :created_at, :updated_at
-             )'
-        );
-        $stmt->execute([
-            'id' => $id,
-            'workspace_id' => $this->workspaceId(),
-            'project_id' => $projectId,
-            'title' => substr($title, 0, 180),
-            'description' => trim((string) ($input['description'] ?? '')) ?: null,
-            'status' => $this->enum((string) ($input['status'] ?? 'todo'), ['todo', 'in_progress', 'blocked', 'done', 'cancelled'], 'todo'),
-            'priority' => $this->enum((string) ($input['priority'] ?? 'medium'), ['low', 'medium', 'high', 'urgent'], 'medium'),
-            'category' => substr(trim((string) ($input['category'] ?? 'technical_seo')) ?: 'technical_seo', 0, 32),
-            'assigned_to' => $assignee,
-            'deadline' => $this->nullableDate($input['deadline'] ?? null),
-            'created_by' => $this->userId(),
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
+        if ($hasOwnerCol) {
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO tasks (
+                    id, workspace_id, project_id, title, description, status, priority, category,
+                    owner_id, assigned_to, deadline, created_by, created_at, updated_at
+                 ) VALUES (
+                    :id, :workspace_id, :project_id, :title, :description, :status, :priority, :category,
+                    :owner_id, :assigned_to, :deadline, :created_by, :created_at, :updated_at
+                 )'
+            );
+            $stmt->execute([
+                'id' => $id,
+                'workspace_id' => $this->workspaceId(),
+                'project_id' => $projectId,
+                'title' => substr($title, 0, 180),
+                'description' => trim((string) ($input['description'] ?? '')) ?: null,
+                'status' => $this->enum((string) ($input['status'] ?? 'todo'), ['todo', 'in_progress', 'blocked', 'done', 'cancelled'], 'todo'),
+                'priority' => $this->enum((string) ($input['priority'] ?? 'medium'), ['low', 'medium', 'high', 'urgent'], 'medium'),
+                'category' => substr(trim((string) ($input['category'] ?? 'technical_seo')) ?: 'technical_seo', 0, 32),
+                'owner_id' => $owner,
+                'assigned_to' => $assignee,
+                'deadline' => $this->nullableDate($input['deadline'] ?? null),
+                'created_by' => $this->userId(),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        } else {
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO tasks (
+                    id, workspace_id, project_id, title, description, status, priority, category,
+                    assigned_to, deadline, created_by, created_at, updated_at
+                 ) VALUES (
+                    :id, :workspace_id, :project_id, :title, :description, :status, :priority, :category,
+                    :assigned_to, :deadline, :created_by, :created_at, :updated_at
+                 )'
+            );
+            $stmt->execute([
+                'id' => $id,
+                'workspace_id' => $this->workspaceId(),
+                'project_id' => $projectId,
+                'title' => substr($title, 0, 180),
+                'description' => trim((string) ($input['description'] ?? '')) ?: null,
+                'status' => $this->enum((string) ($input['status'] ?? 'todo'), ['todo', 'in_progress', 'blocked', 'done', 'cancelled'], 'todo'),
+                'priority' => $this->enum((string) ($input['priority'] ?? 'medium'), ['low', 'medium', 'high', 'urgent'], 'medium'),
+                'category' => substr(trim((string) ($input['category'] ?? 'technical_seo')) ?: 'technical_seo', 0, 32),
+                'assigned_to' => $assignee,
+                'deadline' => $this->nullableDate($input['deadline'] ?? null),
+                'created_by' => $owner ?? $this->userId(),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
         if ($assignee !== null && $assignee !== $this->userId()) {
             $this->notify($assignee, 'You were assigned "' . substr($title, 0, 120) . '".');
+        }
+        if ($owner !== null && $owner !== $this->userId() && $owner !== $assignee) {
+            $this->notify($owner, 'You were set as owner of "' . substr($title, 0, 120) . '".');
         }
         $this->syncOverdueAlerts();
 
@@ -960,32 +996,65 @@ final class DeliveryRepository extends TenantRepository
         if ($assignee !== null) {
             $this->requireMember($assignee);
         }
+        $hasOwnerCol = $this->hasColumn('tasks', 'owner_id');
+        $currentOwner = $hasOwnerCol ? ($row['owner_id'] ?? $row['created_by'] ?? null) : ($row['created_by'] ?? null);
+        $owner = array_key_exists('ownerId', $input) ? $this->nullableId($input['ownerId']) : $currentOwner;
+        if ($owner !== null) {
+            $this->requireMember($owner);
+        }
         $deadline = array_key_exists('deadline', $input) ? $this->nullableDate($input['deadline']) : $row['deadline'];
         $description = array_key_exists('description', $input) ? trim((string) $input['description']) : $row['description'];
         $status = $this->enum((string) ($input['status'] ?? $row['status']), ['todo', 'in_progress', 'blocked', 'done', 'cancelled'], (string) $row['status']);
 
-        $stmt = $this->pdo->prepare(
-            'UPDATE tasks
-             SET project_id = :project_id, title = :title, description = :description, status = :status,
-                 priority = :priority, category = :category, assigned_to = :assigned_to,
-                 deadline = :deadline, updated_at = :updated_at
-             WHERE id = :id AND workspace_id = :workspace_id'
-        );
-        $stmt->execute([
-            'project_id' => $projectId,
-            'title' => $title,
-            'description' => $description,
-            'status' => $status,
-            'priority' => $this->enum((string) ($input['priority'] ?? $row['priority']), ['low', 'medium', 'high', 'urgent'], (string) $row['priority']),
-            'category' => substr((string) ($input['category'] ?? $row['category']), 0, 32),
-            'assigned_to' => $assignee,
-            'deadline' => $deadline,
-            'updated_at' => gmdate('Y-m-d H:i:s'),
-            'id' => $taskId,
-            'workspace_id' => $this->workspaceId(),
-        ]);
+        if ($hasOwnerCol) {
+            $stmt = $this->pdo->prepare(
+                'UPDATE tasks
+                 SET project_id = :project_id, title = :title, description = :description, status = :status,
+                     priority = :priority, category = :category, owner_id = :owner_id, assigned_to = :assigned_to,
+                     deadline = :deadline, updated_at = :updated_at
+                 WHERE id = :id AND workspace_id = :workspace_id'
+            );
+            $stmt->execute([
+                'project_id' => $projectId,
+                'title' => $title,
+                'description' => $description,
+                'status' => $status,
+                'priority' => $this->enum((string) ($input['priority'] ?? $row['priority']), ['low', 'medium', 'high', 'urgent'], (string) $row['priority']),
+                'category' => substr((string) ($input['category'] ?? $row['category']), 0, 32),
+                'owner_id' => $owner,
+                'assigned_to' => $assignee,
+                'deadline' => $deadline,
+                'updated_at' => gmdate('Y-m-d H:i:s'),
+                'id' => $taskId,
+                'workspace_id' => $this->workspaceId(),
+            ]);
+        } else {
+            $stmt = $this->pdo->prepare(
+                'UPDATE tasks
+                 SET project_id = :project_id, title = :title, description = :description, status = :status,
+                     priority = :priority, category = :category, assigned_to = :assigned_to,
+                     deadline = :deadline, updated_at = :updated_at
+                 WHERE id = :id AND workspace_id = :workspace_id'
+            );
+            $stmt->execute([
+                'project_id' => $projectId,
+                'title' => $title,
+                'description' => $description,
+                'status' => $status,
+                'priority' => $this->enum((string) ($input['priority'] ?? $row['priority']), ['low', 'medium', 'high', 'urgent'], (string) $row['priority']),
+                'category' => substr((string) ($input['category'] ?? $row['category']), 0, 32),
+                'assigned_to' => $assignee,
+                'deadline' => $deadline,
+                'updated_at' => gmdate('Y-m-d H:i:s'),
+                'id' => $taskId,
+                'workspace_id' => $this->workspaceId(),
+            ]);
+        }
         if ($assignee !== null && $assignee !== $row['assigned_to'] && $assignee !== $this->userId()) {
             $this->notify($assignee, 'You were assigned "' . $title . '".');
+        }
+        if ($owner !== null && $owner !== $currentOwner && $owner !== $this->userId() && $owner !== $assignee) {
+            $this->notify($owner, 'You were set as owner of "' . $title . '".');
         }
         if ($deadline !== null && strtotime($deadline) !== false && strtotime($deadline) < time() && !in_array($status, ['done', 'cancelled'], true)) {
             $this->syncOverdueAlerts();
@@ -1720,6 +1789,11 @@ final class DeliveryRepository extends TenantRepository
             );
         }
         $workspace = $this->fetchOneScoped('SELECT name FROM workspaces WHERE id = :workspace_id AND id = :id', ['id' => $this->workspaceId()]);
+        $ownerId = $this->hasColumn('tasks', 'owner_id')
+            ? (($row['owner_id'] ?? null) !== null && $row['owner_id'] !== '' ? (string) $row['owner_id'] : (($row['created_by'] ?? null) !== null ? (string) $row['created_by'] : null))
+            : (($row['created_by'] ?? null) !== null && $row['created_by'] !== '' ? (string) $row['created_by'] : null);
+        $assignedId = $row['assigned_to'] !== null && $row['assigned_to'] !== '' ? (string) $row['assigned_to'] : null;
+
         $task = [
             'id' => (string) $row['id'],
             'title' => (string) $row['title'],
@@ -1727,7 +1801,10 @@ final class DeliveryRepository extends TenantRepository
             'status' => (string) $row['status'],
             'priority' => (string) $row['priority'],
             'category' => (string) $row['category'],
-            'assignedTo' => $row['assigned_to'] !== null ? (string) $row['assigned_to'] : null,
+            'ownerId' => $ownerId,
+            'owner' => $this->taskUserSummary($ownerId),
+            'assignedTo' => $assignedId,
+            'assignee' => $this->taskUserSummary($assignedId),
             'deadline' => $row['deadline'] !== null ? (string) $row['deadline'] : null,
             'clientId' => $this->clientIdForProject($row['project_id'] !== null ? (string) $row['project_id'] : null),
             'websiteId' => $row['project_id'] !== null ? (string) $row['project_id'] : null,
@@ -1763,6 +1840,27 @@ final class DeliveryRepository extends TenantRepository
         }
 
         return $task;
+    }
+
+    /**
+     * @return array{id: string, fullName: string, email: string}|null
+     */
+    private function taskUserSummary(?string $userId): ?array
+    {
+        if ($userId === null || $userId === '') {
+            return null;
+        }
+        $stmt = $this->pdo->prepare('SELECT id, full_name, email FROM users WHERE id = :id LIMIT 1');
+        $stmt->execute(['id' => $userId]);
+        $user = $stmt->fetch();
+        if (!is_array($user)) {
+            return null;
+        }
+        return [
+            'id' => (string) $user['id'],
+            'fullName' => (string) $user['full_name'],
+            'email' => (string) $user['email'],
+        ];
     }
 
     /**

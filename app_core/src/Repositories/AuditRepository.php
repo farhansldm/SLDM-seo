@@ -316,7 +316,7 @@ final class AuditRepository extends TenantRepository
         }
 
         $dom = new DomAnalyzer();
-        $newScore = $dom->scoreFromIssues($effectiveIssues);
+        $newScore = $dom->scoreFromIssues($effectiveIssues, count($allPages));
 
         $this->executeScoped(
             'UPDATE audit_runs
